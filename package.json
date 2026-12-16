@@ -1,0 +1,51 @@
+{
+  "name": "q2-sync",
+  "version": "1.0.0",
+  "description": "Sync your music library to the Shanling Q2 SD card",
+  "main": "main.js",
+  "author": "jgalvez21",
+  "license": "MIT",
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1"
+  },
+  "productName": "Q2 Sync",
+  "build": {
+    "appId": "com.jgalvez21.q2sync",
+    "productName": "Q2 Sync",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "ui/**/*",
+      "build/icon.ico"
+    ],
+    "afterPack": "./build/afterPack.js",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Q2 Sync",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "Q2-Sync-Setup-${version}.exe"
+    }
+  }
+}

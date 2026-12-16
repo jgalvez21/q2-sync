@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<title>Q2 Sync</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="titlebar">
+  <img src="icon.png" alt="" class="app-icon">
+  <span>Q2 Sync</span>
+</header>
+
+<main>
+  <!-- Device -->
+  <section class="card device" id="deviceCard">
+    <div class="device-glyph">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 4h16l10 10v28a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" class="sd-body"/><path d="M18 6v8M23 6v8M28 6v8M33 9v5" class="sd-pins"/><rect x="17" y="26" width="18" height="10" rx="2" class="sd-label"/></svg>
+    </div>
+    <div class="device-info">
+      <div class="eyebrow">SD card</div>
+      <h1 id="deviceTitle">Looking for your card…</h1>
+      <div class="sub" id="deviceSub">&nbsp;</div>
+      <div class="storage"><div class="storage-fill" id="storageFill"></div></div>
+      <div class="sub small" id="storageText">&nbsp;</div>
+    </div>
+    <div class="device-actions">
+      <select id="driveSelect" aria-label="SD card"></select>
+      <div class="row-gap">
+        <button class="btn subtle icon" id="refreshBtn" title="Refresh">
+          <svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12 1.5v3h-3"/></svg>
+        </button>
+        <button class="btn subtle" id="ejectBtn">
+          <svg viewBox="0 0 16 16"><path d="M8 3 3 9h10L8 3zM3 12h10"/></svg>Eject
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Library -->
+  <section class="card library">
+    <div class="tile-icon">
+      <svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+    </div>
+    <div class="grow">
+      <div class="eyebrow">Music library</div>
+      <div class="path" id="sourcePath"></div>
+    </div>
+    <button class="btn" id="browseBtn">Change…</button>
+  </section>
+
+  <!-- Progress -->
+  <section class="card activity hidden" id="activity">
+    <div class="activity-head">
+      <div class="grow">
+        <div class="label" id="actTitle">Syncing</div>
+        <div class="desc ellipsis" id="actFile">&nbsp;</div>
+      </div>
+      <div class="desc" id="actMeta"></div>
+    </div>
+    <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+  </section>
+
+  <!-- Results -->
+  <section class="stats hidden" id="stats">
+    <div class="stat"><div class="stat-num" id="statCopy">0</div><div class="stat-label">to copy</div><div class="stat-sub" id="statCopySize"></div></div>
+    <div class="stat"><div class="stat-num" id="statDelete">0</div><div class="stat-label">to remove</div><div class="stat-sub">&nbsp;</div></div>
+    <div class="stat"><div class="stat-num" id="statSame">0</div><div class="stat-label">already on card</div><div class="stat-sub">&nbsp;</div></div>
+  </section>
+
+  <!-- Settings -->
+  <section class="card settings">
+    <div class="setting">
+      <div class="grow"><div class="label">Folder on the card</div><div class="desc">Leave empty to use the whole card.</div></div>
+      <input type="text" id="subFolder" spellcheck="false" placeholder="Card root">
+    </div>
+    <div class="setting">
+      <div class="grow"><div class="label">Music files only</div><div class="desc">Songs, covers, lyrics, cue sheets and playlists.</div></div>
+      <label class="toggle"><input type="checkbox" id="musicOnly"><span></span></label>
+    </div>
+    <div class="setting">
+      <div class="grow"><div class="label">Remove songs I deleted</div><div class="desc">Keeps the card an exact copy of your library. Always asks first.</div></div>
+      <label class="toggle"><input type="checkbox" id="mirror"><span></span></label>
+    </div>
+    <div class="setting">
+      <div class="grow"><div class="label">Show all drives</div><div class="desc">Turn on if your card reader shows up as a normal disk.</div></div>
+      <label class="toggle"><input type="checkbox" id="allDrives"><span></span></label>
+    </div>
+  </section>
+
+  <details class="card details hidden" id="details">
+    <summary>Details</summary>
+    <ul id="detailList"></ul>
+  </details>
+</main>
+
+<footer class="actions">
+  <div class="status ellipsis" id="status">Ready</div>
+  <button class="btn" id="previewBtn">Preview</button>
+  <button class="btn hidden" id="stopBtn">Stop</button>
+  <button class="btn accent" id="syncBtn">
+    <svg viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9M13.5 8a5.5 5.5 0 0 1-9.4 3.9M12 1.5v3h-3M4 14.5v-3h3"/></svg>Sync now
+  </button>
+</footer>
+
+<div class="toast hidden" id="toast"><div class="toast-dot"></div><div id="toastText"></div></div>
+
+<script src="app.js"></script>
+</body>
+</html>
