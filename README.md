@@ -29,11 +29,14 @@ Q2 has, so Q2 Sync does it on the PC:
 2. It writes `.ytmusic/player/player.qbc` and `player.json` to the card. The Q2 runs that bytecode
    in its own QuickJS while it plays.
 
-The **YouTube Music** panel appears when the card has q2-ytmusic on it. It shows the card's player
+The **YouTube Music** panel shows the card's player
 and when it was made. **Update** checks YouTube for a newer player right away; with **Every sync** on (the
 default), Q2 Sync checks after every sync and only rewrites the card when
 YouTube has changed its player. When YouTube changes it, the Q2 plays at 128 kbps until the card is
 updated again. It takes a couple of seconds and runs outside the window, so the app stays responsive.
+
+If the card doesn't have q2-ytmusic yet, the panel says how to add it. If it was unzipped into a
+folder instead of the card's root (Windows' Extract All does that), **Move it** puts it in place.
 
 Nothing is sent anywhere but YouTube, and the player only goes to your card. Mirror mode leaves the
 card's hidden app folders (`.ytmusic`, `.q2`…) alone.

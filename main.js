@@ -330,6 +330,11 @@ async function ytmStatus(letter) {
   try { return await require('./ytmusic-core').status(letter + '\\'); } catch { return { present: false }; }
 }
 
+async function ytmFix(letter) {
+  if (!/^[A-Z]:$/i.test(letter || '')) return { error: 'No card selected' };
+  try { return await require('./ytmusic-core').fixMisplaced(letter + '\\'); } catch (e) { return { error: e.message }; }
+}
+
 // ------------------------------------------------------------ window
 function accent() {
   try { const a = systemPreferences.getAccentColor(); if (a) return '#' + a.slice(0, 6); } catch { }
@@ -383,6 +388,7 @@ else {
     ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
     ipcMain.handle('ytm-status', (_e, letter) => ytmStatus(letter));
     ipcMain.handle('ytm-update', (_e, letter, force) => ytmPrepare(letter, force));
+    ipcMain.handle('ytm-fix', (_e, letter) => ytmFix(letter));
     createWindow();
     startDriveWatch();
   });

@@ -151,11 +151,63 @@ async function prepare({ cardRoot, force = false, fetchImpl, log = () => { } }) 
   }
 }
 
+// Is this q2-ytmusic's folder (its manifest or its program), not just any folder of that name?
+function isAppDir(dir) {
+  return fs.existsSync(path.join(dir, 'q2app')) || fs.existsSync(path.join(dir, 'q2-ytmusic'));
+}
+
+// Where q2-ytmusic ended up when it isn't at the card's root: unzipping with Windows' Extract All
+// puts it in a folder named after the zip (E:\q2-ytmusic-v1.2-…\.ytmusic), and some unzip into a
+// .ytmusic folder of their own (E:\.ytmusic\.ytmusic). Returns that folder, or null.
+function findMisplaced(cardRoot) {
+  const nested = path.join(cardRoot, '.ytmusic', '.ytmusic');
+  if (!isAppDir(path.join(cardRoot, '.ytmusic')) && isAppDir(nested)) return nested;
+  let entries = [];
+  try { entries = fs.readdirSync(cardRoot, { withFileTypes: true }); } catch { return null; }
+  for (const e of entries) {
+    if (!e.isDirectory() || e.name.startsWith('.') || /^(System Volume Information|\$RECYCLE\.BIN)$/i.test(e.name)) continue;
+    const dir = path.join(cardRoot, e.name, '.ytmusic');
+    if (isAppDir(dir)) return dir;
+  }
+  return null;
+}
+
+// present: q2-ytmusic is at the card's root. misplaced: it's in a folder instead (where).
 async function status(cardRoot) {
   const appDir = path.join(cardRoot, '.ytmusic');
+  const misplaced = findMisplaced(cardRoot);
+  if (misplaced) return { present: false, misplaced: path.relative(cardRoot, misplaced) };
   if (!fs.existsSync(appDir)) return { present: false };
   const p = await readJSON(path.join(appDir, 'player', 'player.json'));
   return { present: true, player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs } };
 }
 
-module.exports = { prepare, status, currentPlayerId, extractSts, preprocess, TEST, VERSIONS };
+// Moves a misplaced q2-ytmusic to the card's root (a rename: same card, nothing is copied). The
+// folder it was unzipped into is removed when that leaves it empty.
+async function fixMisplaced(cardRoot) {
+  const from = findMisplaced(cardRoot);
+  if (!from) return { moved: false };
+  const to = path.join(cardRoot, '.ytmusic');
+  if (path.dirname(from) === to) {
+    // E:\.ytmusic\.ytmusic: lift the inner folder's contents up a level.
+    const tmp = path.join(cardRoot, '.ytmusic-moving');
+    fs.renameSync(from, tmp);
+    for (const name of fs.readdirSync(tmp)) {
+      const dst = path.join(to, name);
+      if (fs.existsSync(dst)) fs.rmSync(dst, { recursive: true, force: true });
+      fs.renameSync(path.join(tmp, name), dst);
+    }
+    fs.rmdirSync(tmp);
+    return { moved: true, from: path.relative(cardRoot, from) };
+  }
+  if (fs.existsSync(to)) {
+    if (fs.readdirSync(to).length) throw new Error('the card already has a .ytmusic folder');
+    fs.rmdirSync(to);
+  }
+  fs.renameSync(from, to);
+  const parent = path.dirname(from);
+  try { if (!fs.readdirSync(parent).length) fs.rmdirSync(parent); } catch { }
+  return { moved: true, from: path.relative(cardRoot, from) };
+}
+
+module.exports = { prepare, status, fixMisplaced, currentPlayerId, extractSts, preprocess, TEST, VERSIONS };

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('q2', {
   openPath: p => ipcRenderer.invoke('open-path', p),
   ytmStatus: letter => ipcRenderer.invoke('ytm-status', letter),
   ytmUpdate: (letter, force) => ipcRenderer.invoke('ytm-update', letter, force),
+  ytmFix: letter => ipcRenderer.invoke('ytm-fix', letter),
   on: (channel, fn) => {
     if (!['progress', 'status', 'drives-changed'].includes(channel)) return;
     ipcRenderer.on(channel, (_e, data) => fn(data));

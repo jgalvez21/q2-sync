@@ -93,8 +93,20 @@ let ytm = { present: false };
 async function refreshYtm() {
   const letter = $('driveSelect').value;
   ytm = letter ? await window.q2.ytmStatus(letter) : { present: false };
-  $('ytmCard').classList.toggle('hidden', !ytm.present);
-  if (!ytm.present) return;
+  $('ytmCard').classList.toggle('hidden', !letter);
+  for (const id of ['ytmAutoRow', 'ytmBtn']) $(id).classList.toggle('hidden', !ytm.present);
+  $('ytmFixBtn').classList.toggle('hidden', !ytm.misplaced);
+  updateButtons();
+  if (ytm.misplaced) {
+    $('ytmTitle').textContent = 'q2-ytmusic is in a folder on the card';
+    $('ytmDesc').textContent = `It’s in ${letter}\\${ytm.misplaced}, but the Q2 only finds it at the card’s root (${letter}\\.ytmusic).`;
+    return;
+  }
+  if (!ytm.present) {
+    $('ytmTitle').textContent = 'YouTube Music isn’t on this card';
+    $('ytmDesc').textContent = 'To add it, copy the .ytmusic folder from the q2-ytmusic zip (1.2 or later) to the card’s root. Premium audio is set up here after that.';
+    return;
+  }
   const p = ytm.player;
   if (!p) {
     $('ytmTitle').textContent = 'Premium audio isn’t set up yet';
@@ -138,6 +150,7 @@ function updateButtons() {
   $('previewBtn').classList.toggle('hidden', running);
   for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives']) $(id).disabled = running;
   $('ytmBtn').disabled = running || !hasDrive;
+  $('ytmFixBtn').disabled = running || !hasDrive;
 }
 
 // ---------------------------------------------------------------- results
@@ -260,6 +273,17 @@ $('browseBtn').addEventListener('click', async () => {
 $('sourcePath').addEventListener('dblclick', () => settings.source && window.q2.openPath(settings.source));
 
 $('ytmBtn').addEventListener('click', () => updateYtm(false, false));
+$('ytmFixBtn').addEventListener('click', async () => {
+  const letter = $('driveSelect').value;
+  $('ytmFixBtn').disabled = true;
+  const r = await window.q2.ytmFix(letter);
+  await refreshYtm();
+  if (r.error) { toast(`Couldn’t move q2-ytmusic: ${r.error}`, true); return; }
+  if (r.moved) {
+    toast(`q2-ytmusic is at ${letter}\\.ytmusic now.`);
+    if (ytm.present && !ytm.player) await updateYtm(false, false);
+  }
+});
 $('ytmAuto').addEventListener('change', () => { settings.ytmAuto = $('ytmAuto').checked; window.q2.saveSettings(settings); });
 $('previewBtn').addEventListener('click', () => go(true));
 $('syncBtn').addEventListener('click', () => go(false));
