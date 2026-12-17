@@ -35,6 +35,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",
@@ -49,6 +55,9 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "artifactName": "Q2-Sync-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Q2-Sync-${version}-portable.exe"
     }
   }
 }

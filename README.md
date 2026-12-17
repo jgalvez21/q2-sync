@@ -39,8 +39,12 @@ Nothing is sent anywhere but YouTube, and the player only goes to your card. Mir
 card's hidden app folders (`.ytmusic`, `.q2`…) alone.
 
 ## Download
-Grab `Q2-Sync-x.y.z-portable.exe` from Releases. It's a single exe, no install.
+From [Releases](https://github.com/jgalvez21/q2-sync/releases): `Q2-Sync-Setup-x.y.z.exe` installs it
+with Start menu and desktop shortcuts, or `Q2-Sync-x.y.z-portable.exe` is a single exe, no install.
 SmartScreen may warn because it isn't signed: **More info → Run anyway**.
+
+A release is built on GitHub's Windows machines: **Actions → Release → Run workflow** with the tag
+`v` + the version in package.json (e.g. `v1.1.0`).
 
 ## Build
 ```
