@@ -50,6 +50,23 @@
     <button class="btn" id="browseBtn">Change…</button>
   </section>
 
+  <!-- YouTube Music on the Q2 (shown when the card has q2-ytmusic) -->
+  <section class="card library hidden" id="ytmCard">
+    <div class="tile-icon">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg>
+    </div>
+    <div class="grow">
+      <div class="eyebrow">YouTube Music on the Q2 · 256 kbps</div>
+      <div class="path" id="ytmTitle">&nbsp;</div>
+      <div class="desc" id="ytmDesc">&nbsp;</div>
+    </div>
+    <label class="auto-update" title="Check for a newer player after every sync">
+      <span class="desc">Every sync</span>
+      <span class="toggle"><input type="checkbox" id="ytmAuto" aria-label="Update the player after every sync"><span></span></span>
+    </label>
+    <button class="btn" id="ytmBtn">Update</button>
+  </section>
+
   <!-- Progress -->
   <section class="card activity hidden" id="activity">
     <div class="activity-head">

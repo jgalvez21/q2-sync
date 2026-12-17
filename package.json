@@ -1,6 +1,6 @@
 {
   "name": "q2-sync",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sync your music library to the Shanling Q2 SD card",
   "main": "main.js",
   "author": "jgalvez21",
@@ -21,6 +21,9 @@
     "files": [
       "main.js",
       "preload.js",
+      "ytmusic-core.js",
+      "ytmusic-job.js",
+      "ytmusic/**/*",
       "ui/**/*",
       "build/icon.ico"
     ],

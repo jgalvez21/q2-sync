@@ -1,0 +1,161 @@
+// YouTube Music on the Q2 (jgalvez21/q2-ytmusic): its 256 kbps Premium audio needs YouTube's player
+// JavaScript prepared by yt-dlp's solver (EJS), which takes more memory than the Q2's 128 MB. This
+// prepares the current player here, compiles it to QuickJS bytecode with the same QuickJS the Q2
+// runs (as WebAssembly), checks the Q2's way of loading it gives the same answers, and writes it
+// to the card's .ytmusic/player/. Runs in its own process (ytmusic-job.js), never Electron's main.
+'use strict';
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+
+const ASSETS = path.join(__dirname, 'ytmusic');
+const VERSIONS = JSON.parse(fs.readFileSync(path.join(ASSETS, 'versions.json'), 'utf8'));
+const YT = 'https://www.youtube.com';
+// yt-dlp's tv_downgraded client, which the Q2 asks for Premium streams as: its player's STS must
+// carry the suffix 001, which the "tcl" variant of the player has.
+const TV_UA = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
+const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+// Test challenges: what the Q2 will be asked is the same kind of string.
+const TEST = {
+  n: ['rYKKd90cGmViBQaX', 'ZdZIqFPQK-Ty8wId'],
+  sig: [Array.from({ length: 107 }, (_, i) => (0x30 + i).toString(16).padStart(2, '0')).join('')],
+};
+
+async function fetchText(url, ua, fetchImpl) {
+  const res = await (fetchImpl || fetch)(url, { headers: { 'User-Agent': ua, 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow' });
+  if (!res.ok) throw new Error(`${new URL(url).pathname}: HTTP ${res.status}`);
+  return res.text();
+}
+
+// The player YouTube serves now: the TV page's, else the embed API's.
+async function currentPlayerId(fetchImpl) {
+  const tries = [
+    [`${YT}/tv`, TV_UA, /\/s\/player\/([0-9a-f]{8,})\//],
+    [`${YT}/iframe_api`, WEB_UA, /\\?\/s\\?\/player\\?\/([0-9a-f]{8,})\\?\//],
+  ];
+  let last;
+  for (const [url, ua, re] of tries) {
+    try {
+      const m = re.exec(await fetchText(url, ua, fetchImpl));
+      if (m) return m[1];
+      last = new Error(`no player in ${url}`);
+    } catch (e) { last = e; }
+  }
+  throw new Error(`Couldn't find YouTube's current player (${last && last.message})`);
+}
+
+function extractSts(code) {
+  const m = /(?:signatureTimestamp|sts)\s*:\s*([0-9]{5,8})/.exec(code);
+  if (!m) throw new Error('No signature timestamp in the player');
+  return Number(m[1]);
+}
+
+// yt-dlp's EJS solver, in a sandbox of its own.
+function ejsContext() {
+  const ctx = vm.createContext({ console: { log() { }, error() { }, warn() { } } });
+  vm.runInContext(fs.readFileSync(path.join(ASSETS, 'ejs.js'), 'utf8'), ctx, { filename: 'ejs.js' });
+  return ctx;
+}
+
+function preprocess(playerCode) {
+  const ctx = ejsContext();
+  ctx.__input = { type: 'player', player: playerCode, requests: [{ type: 'n', challenges: TEST.n }, { type: 'sig', challenges: TEST.sig }], output_preprocessed: true };
+  const out = vm.runInContext('jsc.default(__input)', ctx);
+  if (!out || out.type !== 'result' || !out.preprocessed_player) throw new Error(`The solver failed: ${JSON.stringify(out && (out.error || out)).slice(0, 300)}`);
+  const answers = {};
+  for (const [i, kind] of ['n', 'sig'].entries()) {
+    const r = out.responses[i];
+    if (!r || r.type !== 'result') throw new Error(`The solver couldn't solve ${kind}: ${r && r.error}`);
+    answers[kind] = r.data;
+  }
+  return { preprocessed: out.preprocessed_player, answers };
+}
+
+// QuickJS (the Q2's version, as WebAssembly) on files in dir. Node's WASI calls are each wrapped in
+// a plain function: V8's fast API path for them crashes its garbage collector under load.
+function runQjs(dir, args) {
+  const { WASI } = require('wasi');
+  const wasi = new WASI({ version: 'preview1', args: ['qjs', ...args], env: {}, preopens: { '/w': dir }, returnOnExit: true });
+  const imports = {};
+  for (const [ns, fns] of Object.entries(wasi.getImportObject())) {
+    imports[ns] = {};
+    for (const [k, f] of Object.entries(fns)) imports[ns][k] = typeof f === 'function' ? function (...a) { return f.apply(this, a); } : f;
+  }
+  const mod = new WebAssembly.Module(fs.readFileSync(path.join(ASSETS, 'qjs.wasm')));
+  const code = wasi.start(new WebAssembly.Instance(mod, imports));
+  if (code !== 0) throw new Error(`QuickJS ${args[0].replace('/w/', '')} ended with ${code}`);
+}
+
+async function readJSON(p) { try { return JSON.parse(await fsp.readFile(p, 'utf8')); } catch { return null; } }
+
+async function writeAtomic(dst, data) {
+  const tmp = dst + '.tmp';
+  await fsp.writeFile(tmp, data);
+  await fsp.rm(dst, { force: true });
+  await fsp.rename(tmp, dst);
+}
+
+// cardRoot is the card's root (E:\). log hears each step. Returns {status: 'no-app' | 'current' |
+// 'updated', id, sts, made}.
+async function prepare({ cardRoot, force = false, fetchImpl, log = () => { } }) {
+  const appDir = path.join(cardRoot, '.ytmusic');
+  if (!fs.existsSync(appDir)) return { status: 'no-app' };
+  const outDir = path.join(appDir, 'player');
+  const have = await readJSON(path.join(outDir, 'player.json'));
+
+  log('Finding YouTube’s current player…');
+  const id = await currentPlayerId(fetchImpl);
+  if (!force && have && have.id === id && have.qjs === VERSIONS.qjs && have.ejs === VERSIONS.ejs && fs.existsSync(path.join(outDir, 'player.qbc'))) {
+    return { status: 'current', id, sts: have.sts, made: have.made };
+  }
+
+  log(`Downloading player ${id}…`);
+  const code = await fetchText(`${YT}/s/player/${id}/${VERSIONS.variantPath}`, WEB_UA, fetchImpl);
+  if (code.length < 100000) throw new Error(`Player ${id} looks incomplete (${code.length} bytes)`);
+  const sts = extractSts(code);
+
+  log('Preparing the player…');
+  const { preprocessed, answers } = preprocess(code);
+
+  log('Compiling it for the Q2…');
+  const work = await fsp.mkdtemp(path.join(os.tmpdir(), 'q2sync-ytm-'));
+  try {
+    await fsp.writeFile(path.join(work, 'pre.js'), preprocessed);
+    await fsp.copyFile(path.join(ASSETS, 'compile.js'), path.join(work, 'compile.js'));
+    await fsp.copyFile(path.join(ASSETS, 'verify.js'), path.join(work, 'verify.js'));
+    await fsp.writeFile(path.join(work, 'test.json'), JSON.stringify(TEST));
+    runQjs(work, ['/w/compile.js', '/w/pre.js', '/w/player.qbc']);
+
+    log('Checking it…');
+    runQjs(work, ['/w/verify.js', '/w/player.qbc', '/w/test.json', '/w/check.json']);
+    const got = await readJSON(path.join(work, 'check.json'));
+    for (const kind of ['n', 'sig']) {
+      for (const c of TEST[kind]) {
+        if (!got || got[kind][c] !== answers[kind][c] || !answers[kind][c]) {
+          throw new Error(`The compiled player gives a different ${kind} answer than the solver: not copied`);
+        }
+      }
+    }
+
+    log('Copying it to the card…');
+    const made = new Date().toISOString();
+    await fsp.mkdir(outDir, { recursive: true });
+    await writeAtomic(path.join(outDir, 'player.qbc'), await fsp.readFile(path.join(work, 'player.qbc')));
+    // player.json last: the Q2 takes the player only once it names it
+    await writeAtomic(path.join(outDir, 'player.json'), JSON.stringify({ id, variant: VERSIONS.variant, sts, made, qjs: VERSIONS.qjs, ejs: VERSIONS.ejs }, null, 2));
+    return { status: 'updated', id, sts, made };
+  } finally {
+    await fsp.rm(work, { recursive: true, force: true });
+  }
+}
+
+async function status(cardRoot) {
+  const appDir = path.join(cardRoot, '.ytmusic');
+  if (!fs.existsSync(appDir)) return { present: false };
+  const p = await readJSON(path.join(appDir, 'player', 'player.json'));
+  return { present: true, player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs } };
+}
+
+module.exports = { prepare, status, currentPlayerId, extractSts, preprocess, TEST, VERSIONS };

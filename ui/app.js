@@ -54,6 +54,7 @@ async function refreshDrives(prefer) {
   }
   if (drives.some(d => d.letter === want)) sel.value = want;
   renderDevice();
+  await refreshYtm();
 }
 
 function renderDevice() {
@@ -80,6 +81,48 @@ function renderDevice() {
   updateButtons();
 }
 
+// ---------------------------------------------------------------- YouTube Music (q2-ytmusic)
+const ago = iso => {
+  const d = (Date.now() - Date.parse(iso)) / 86400000;
+  if (!isFinite(d)) return '';
+  if (d < 1) return 'today';
+  if (d < 2) return 'yesterday';
+  return `${Math.floor(d)} days ago`;
+};
+let ytm = { present: false };
+async function refreshYtm() {
+  const letter = $('driveSelect').value;
+  ytm = letter ? await window.q2.ytmStatus(letter) : { present: false };
+  $('ytmCard').classList.toggle('hidden', !ytm.present);
+  if (!ytm.present) return;
+  const p = ytm.player;
+  if (!p) {
+    $('ytmTitle').textContent = 'Premium audio isn’t set up yet';
+    $('ytmDesc').textContent = 'Update prepares YouTube’s player for the Q2 (needs internet).';
+  } else {
+    $('ytmTitle').textContent = `Player ${p.id} · prepared ${ago(p.made)}`;
+    $('ytmDesc').textContent = p.current ? 'YouTube changes it every week or two: sync or Update to keep up.'
+      : 'Made by an older Q2 Sync: press Update.';
+  }
+  updateButtons();
+}
+
+async function updateYtm(force, quiet) {
+  const letter = $('driveSelect').value;
+  if (!letter || !ytm.present) return null;
+  $('ytmBtn').disabled = true;
+  setStatus('YouTube Music: getting the player ready…');
+  const r = await window.q2.ytmUpdate(letter, force);
+  $('ytmBtn').disabled = running;
+  await refreshYtm();
+  if (r.error) { setStatus('Ready'); toast(`YouTube Music: ${r.error}`, true); return r; }
+  const msg = r.status === 'updated' ? `YouTube Music: player ${r.id} is on the card. Premium songs play at 256 kbps.`
+    : 'YouTube Music: the card already has YouTube’s current player.';
+  setStatus(msg);
+  if (!quiet || r.status === 'updated') toast(msg);
+  return r;
+}
+
 function renderSource() {
   const p = $('sourcePath');
   p.textContent = settings.source || 'No folder chosen';
@@ -94,6 +137,7 @@ function updateButtons() {
   $('stopBtn').classList.toggle('hidden', !running);
   $('previewBtn').classList.toggle('hidden', running);
   for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives']) $(id).disabled = running;
+  $('ytmBtn').disabled = running || !hasDrive;
 }
 
 // ---------------------------------------------------------------- results
@@ -184,7 +228,8 @@ async function go(previewOnly) {
     setStatus('Eject the card before unplugging it, then rescan the library on your Q2.');
     toast(msg + '.', r.errors && r.errors.length > 0);
   }
-  refreshDrives();
+  await refreshDrives();
+  if (!r.stopped && ytm.present && $('ytmAuto').checked) await updateYtm(false, true);
 }
 
 // ---------------------------------------------------------------- events
@@ -202,7 +247,7 @@ window.q2.on('progress', p => {
 });
 window.q2.on('drives-changed', () => { if (!running) refreshDrives(); });
 
-$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); $('stats').classList.add('hidden'); });
+$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); $('stats').classList.add('hidden'); });
 $('refreshBtn').addEventListener('click', () => refreshDrives());
 $('allDrives').addEventListener('change', () => { persist(); refreshDrives(); });
 for (const id of ['musicOnly', 'mirror']) $(id).addEventListener('change', () => { persist(); $('stats').classList.add('hidden'); });
@@ -214,6 +259,8 @@ $('browseBtn').addEventListener('click', async () => {
 });
 $('sourcePath').addEventListener('dblclick', () => settings.source && window.q2.openPath(settings.source));
 
+$('ytmBtn').addEventListener('click', () => updateYtm(false, false));
+$('ytmAuto').addEventListener('change', () => { settings.ytmAuto = $('ytmAuto').checked; window.q2.saveSettings(settings); });
 $('previewBtn').addEventListener('click', () => go(true));
 $('syncBtn').addEventListener('click', () => go(false));
 $('stopBtn').addEventListener('click', () => { window.q2.cancel(); setStatus('Stopping…'); });
@@ -239,6 +286,7 @@ $('ejectBtn').addEventListener('click', async () => {
   $('musicOnly').checked = !!settings.musicOnly;
   $('mirror').checked = !!settings.mirror;
   $('allDrives').checked = !!settings.allDrives;
+  $('ytmAuto').checked = settings.ytmAuto !== false;
   renderSource();
   await refreshDrives(settings.drive);
 })();

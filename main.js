@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -26,6 +26,7 @@ const defaults = () => ({
   musicOnly: true,
   mirror: false,
   allDrives: false,
+  ytmAuto: true,
 });
 function loadSettings() {
   try { return { ...defaults(), ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; }
@@ -92,7 +93,7 @@ async function walk(root, onFile, onDir) {
     for (const e of entries) {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (e.name === 'System Volume Information' || e.name === '$RECYCLE.BIN') continue;
+        if (e.name === 'System Volume Information' || e.name === '$RECYCLE.BIN' || e.name.startsWith('.')) continue;
         stack.push(full); if (onDir) onDir(full);
       } else if (e.isFile()) {
         let st; try { st = await fsp.stat(full); } catch { continue; }
@@ -301,6 +302,34 @@ function fmt(b) {
   return Math.max(0, Math.round(b / 1024)) + ' KB';
 }
 
+// ------------------------------------------------------------ YouTube Music (q2-ytmusic)
+// Prepares YouTube's player for q2-ytmusic's 256 kbps Premium audio (ytmusic-core.js) in a utility
+// process, and puts it on the card's .ytmusic/player/.
+let ytmBusy = false;
+function ytmPrepare(letter, force) {
+  if (ytmBusy) return Promise.resolve({ error: 'Already updating.' });
+  if (!/^[A-Z]:$/i.test(letter || '')) return Promise.resolve({ error: 'No card chosen.' });
+  ytmBusy = true;
+  return new Promise(resolve => {
+    let settled = false;
+    const child = utilityProcess.fork(path.join(__dirname, 'ytmusic-job.js'), [], { serviceName: 'Q2 Sync YouTube Music' });
+    const finish = r => { if (settled) return; settled = true; ytmBusy = false; clearTimeout(timer); resolve(r); };
+    const timer = setTimeout(() => { child.kill(); finish({ error: 'Preparing the player took too long. Try again.' }); }, 180000);
+    child.on('message', m => {
+      if (m.log) send('status', { text: m.log });
+      if (m.done) finish(m.done);
+      if (m.error) finish({ error: m.error });
+    });
+    child.on('exit', code => finish({ error: `Preparing the player stopped unexpectedly (${code}).` }));
+    child.postMessage({ cardRoot: letter + '\\', force: !!force });
+  });
+}
+
+async function ytmStatus(letter) {
+  if (!/^[A-Z]:$/i.test(letter || '')) return { present: false };
+  try { return await require('./ytmusic-core').status(letter + '\\'); } catch { return { present: false }; }
+}
+
 // ------------------------------------------------------------ window
 function accent() {
   try { const a = systemPreferences.getAccentColor(); if (a) return '#' + a.slice(0, 6); } catch { }
@@ -352,6 +381,8 @@ else {
       } catch { return false; }
     });
     ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
+    ipcMain.handle('ytm-status', (_e, letter) => ytmStatus(letter));
+    ipcMain.handle('ytm-update', (_e, letter, force) => ytmPrepare(letter, force));
     createWindow();
     startDriveWatch();
   });

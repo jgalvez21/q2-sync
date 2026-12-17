@@ -1,0 +1,8 @@
+Q2 Sync
+MIT License, Copyright (c) 2026 jgalvez21.
+
+The YouTube Music panel uses yt-dlp's EJS (Unlicense, bundling astring, MIT, and meriyah, ISC) and
+QuickJS-ng (MIT), in ytmusic/. See ytmusic/LICENSES.txt.
+
+It downloads YouTube's player from youtube.com on your PC and writes a prepared copy only to your
+own SD card; no YouTube code is in this repository or its releases.
