@@ -14,7 +14,9 @@ const ASSETS = path.join(__dirname, 'ytmusic');
 const VERSIONS = JSON.parse(fs.readFileSync(path.join(ASSETS, 'versions.json'), 'utf8'));
 const YT = 'https://www.youtube.com';
 // yt-dlp's tv_downgraded client, which the Q2 asks for Premium streams as: its player's STS must
-// carry the suffix 001, which the "tcl" variant of the player has.
+// carry the suffix 001 (8 digits), which the "tcl" variants of the player have. Like yt-dlp
+// (2026.12.12, default player_js_variant "001>tcl,75013312.001>tv_tcl"), a few players are taken
+// from another 001 variant: VERSIONS.overrides lists them by player id.
 const TV_UA = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
 const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 // Test challenges: what the Q2 will be asked is the same kind of string.
@@ -50,6 +52,20 @@ function extractSts(code) {
   const m = /(?:signatureTimestamp|sts)\s*:\s*([0-9]{5,8})/.exec(code);
   if (!m) throw new Error('No signature timestamp in the player');
   return Number(m[1]);
+}
+
+// Which variant of player id to prepare: {variant, variantPath}.
+function playerVariant(id) {
+  const o = (VERSIONS.overrides || {})[id];
+  return o ? { variant: o.variant, variantPath: o.variantPath } : { variant: VERSIONS.variant, variantPath: VERSIONS.variantPath };
+}
+
+// The TV client rejects a 5-digit STS, so a player without the 001 suffix would only ever get 128k.
+function checkSts(sts, id) {
+  const s = String(sts);
+  if (s.length !== 8 || !s.endsWith('001')) {
+    throw new Error(`Player ${id} has STS ${s}, not an 8-digit one ending in 001: YouTube changed its player variants, not copied`);
+  }
 }
 
 // yt-dlp's EJS solver, in a sandbox of its own.
@@ -107,14 +123,16 @@ async function prepare({ cardRoot, force = false, fetchImpl, log = () => { } }) 
 
   log('Finding YouTube’s current player…');
   const id = await currentPlayerId(fetchImpl);
-  if (!force && have && have.id === id && have.qjs === VERSIONS.qjs && have.ejs === VERSIONS.ejs && fs.existsSync(path.join(outDir, 'player.qbc'))) {
+  const { variant, variantPath } = playerVariant(id);
+  if (!force && have && have.id === id && (have.variant || VERSIONS.variant) === variant && have.qjs === VERSIONS.qjs && have.ejs === VERSIONS.ejs && fs.existsSync(path.join(outDir, 'player.qbc'))) {
     return { status: 'current', id, sts: have.sts, made: have.made };
   }
 
   log(`Downloading player ${id}…`);
-  const code = await fetchText(`${YT}/s/player/${id}/${VERSIONS.variantPath}`, WEB_UA, fetchImpl);
+  const code = await fetchText(`${YT}/s/player/${id}/${variantPath}`, WEB_UA, fetchImpl);
   if (code.length < 100000) throw new Error(`Player ${id} looks incomplete (${code.length} bytes)`);
   const sts = extractSts(code);
+  checkSts(sts, id);
 
   log('Preparing the player…');
   const { preprocessed, answers } = preprocess(code);
@@ -144,7 +162,7 @@ async function prepare({ cardRoot, force = false, fetchImpl, log = () => { } }) 
     await fsp.mkdir(outDir, { recursive: true });
     await writeAtomic(path.join(outDir, 'player.qbc'), await fsp.readFile(path.join(work, 'player.qbc')));
     // player.json last: the Q2 takes the player only once it names it
-    await writeAtomic(path.join(outDir, 'player.json'), JSON.stringify({ id, variant: VERSIONS.variant, sts, made, qjs: VERSIONS.qjs, ejs: VERSIONS.ejs }, null, 2));
+    await writeAtomic(path.join(outDir, 'player.json'), JSON.stringify({ id, variant, sts, made, qjs: VERSIONS.qjs, ejs: VERSIONS.ejs }, null, 2));
     return { status: 'updated', id, sts, made };
   } finally {
     await fsp.rm(work, { recursive: true, force: true });
@@ -179,7 +197,7 @@ async function status(cardRoot) {
   if (misplaced) return { present: false, misplaced: path.relative(cardRoot, misplaced) };
   if (!fs.existsSync(appDir)) return { present: false };
   const p = await readJSON(path.join(appDir, 'player', 'player.json'));
-  return { present: true, player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs } };
+  return { present: true, player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs && (p.variant || VERSIONS.variant) === playerVariant(p.id).variant } };
 }
 
 // Moves a misplaced q2-ytmusic to the card's root (a rename: same card, nothing is copied). The
@@ -210,4 +228,4 @@ async function fixMisplaced(cardRoot) {
   return { moved: true, from: path.relative(cardRoot, from) };
 }
 
-module.exports = { prepare, status, fixMisplaced, currentPlayerId, extractSts, preprocess, TEST, VERSIONS };
+module.exports = { prepare, status, fixMisplaced, currentPlayerId, extractSts, checkSts, playerVariant, preprocess, TEST, VERSIONS };

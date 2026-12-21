@@ -2,5 +2,12 @@
   "ejs": "0.9.0",
   "qjs": "quickjs-ng 0.18.0",
   "variant": "tcl",
-  "variantPath": "player_ias_tcl.vflset/en_US/base.js"
+  "variantPath": "player_ias_tcl.vflset/en_US/base.js",
+  "overrides": {
+    "75013312": {
+      "variant": "tv_tcl",
+      "variantPath": "tv-player-ias-tcl.vflset/tv-player-ias-tcl.js"
+    }
+  },
+  "ytdlp": "2026.12.12"
 }
