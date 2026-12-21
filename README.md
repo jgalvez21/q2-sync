@@ -58,3 +58,11 @@ npx electron-builder --win portable --x64
 `ytmusic/ejs.js` and `ytmusic/qjs.wasm` are rebuilt from their pinned sources by
 `python tools/ytmusic-assets.py` (needs pip, git and Zig: `pip install ziglang==0.17.1`). Both come
 out byte for byte the same. See NOTICE for their licences.
+
+## Sponsor
+
+If Q2 Sync is useful to you, you can support it on [GitHub Sponsors](https://github.com/sponsors/jgalvez21). ♥
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
