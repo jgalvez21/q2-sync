@@ -24,6 +24,7 @@ const update = path.join(root, 'update.tar');
 (async () => {
   fs.mkdirSync(shots, { recursive: true });
   fs.rmSync(update, { force: true });
+  fs.rmSync(path.join(root, '.q2sync'), { recursive: true, force: true });      // windows-card.js leaves the disk as a USB drive
   const cfg = path.join(work, 'cfg');
   fs.mkdirSync(cfg);
   fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ source: work, ytmAuto: false }));
