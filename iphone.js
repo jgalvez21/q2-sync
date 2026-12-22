@@ -117,10 +117,28 @@ async function connect(deviceId, port) {
 
 // The iPhones on a cable: [{id, udid}]. The ones on Wi-Fi are left out: too slow, and they come and go.
 async function attached() {
-  let r;
-  try { r = await mux({ MessageType: 'ListDevices' }); } catch { return []; }
+  const r = await mux({ MessageType: 'ListDevices' });
   return (r.DeviceList || []).map(d => d.Properties || {}).filter(p => p.ConnectionType !== 'Network' && p.SerialNumber)
     .map(p => ({ id: p.DeviceID, udid: String(p.SerialNumber) }));
+}
+
+// Linux only: the iPhones the USB port sees, which the service may not. Their serial numbers, as the udid is written.
+function onUsb(dir = '/sys/bus/usb/devices') {
+  if (process.platform !== 'linux') return [];
+  const read = (d, f) => { try { return fs.readFileSync(posix.join(dir, d, f), 'utf8').trim(); } catch { return ''; } };
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  return names.filter(d => read(d, 'idVendor') === '05ac' && /^12[9a]/.test(read(d, 'idProduct')))
+    .map(d => read(d, 'serial').replace(/^([0-9A-F]{8})([0-9A-F]{16})$/i, '$1-$2'));
+}
+// Why the service doesn't list an iPhone that is on the cable (error: what asking it gave), and what to do.
+function unseen(error, installed = fs.existsSync('/usr/sbin/usbmuxd')) {
+  if (error && error.code === 'NO_SERVICE') {
+    return installed ? 'The iPhone is on the cable, but its service isn’t running. Unplug it and plug it in again.'
+      : 'Install the iPhone service: in Terminal, sudo apt install usbmuxd. Then plug the iPhone in again.';
+  }
+  if (error) return 'The iPhone service stopped answering. In Terminal: sudo systemctl restart usbmuxd. Then plug the iPhone in again.';
+  return 'Unlock the iPhone, plug it in again and tap Trust. If that doesn’t help, in Terminal: sudo systemctl restart usbmuxd.';
 }
 
 // ------------------------------------------------------------ lockdownd and its services
@@ -262,8 +280,13 @@ async function openDocuments(session, appId) {
 // ------------------------------------------------------------ what the rest of Q2 Sync uses
 // The iPhones, in the shape of main.js's drives. One that can't be used yet says why in problem.
 async function listDrives(chosenApp) {
-  return Promise.all((await attached()).map(async device => {
-    const d = { letter: `iphone:${device.udid}`, phone: true, device, label: 'iPhone', root: DOCUMENTS, fs: '', size: 0, free: 0, mounted: false, removable: true, apps: [], app: null };
+  let devices = [], error = null;
+  try { devices = await attached(); } catch (e) { error = e; }
+  const blank = device => ({ letter: `iphone:${device.udid}`, phone: true, device, label: 'iPhone', root: DOCUMENTS, fs: '', size: 0, free: 0, mounted: false, removable: true, apps: [], app: null });
+  const lost = onUsb().filter(udid => !devices.some(d => d.udid === udid))
+    .map(udid => ({ ...blank({ udid }), problem: unseen(error), waiting: true }));
+  const found = await Promise.all(devices.map(async device => {
+    const d = blank(device);
     let session;
     try {
       session = await openSession(device);
@@ -278,8 +301,10 @@ async function listDrives(chosenApp) {
     } catch (e) { d.problem = e.message; d.waiting = e.code === 'TRUST' || e.code === 'LOCKED'; } finally { if (session) session.close(); }
     return d;
   }));
+  return [...found, ...lost];
 }
-const signature = async () => (await attached()).map(d => d.udid).sort().join(' ');
+// Changes when an iPhone comes or goes.
+const signature = async () => [...onUsb(), '|', ...(await attached().catch(() => [])).map(d => d.udid)].join(' ');
 
 // The app's documents as a place to sync to (files.js has the same for a card).
 async function open(drive) {
@@ -318,4 +343,4 @@ async function open(drive) {
 
 const join = (root, folder) => posix.join(root, folder.replace(/\\/g, '/'));
 
-module.exports = { listDrives, signature, open, pickApp, join };
+module.exports = { listDrives, signature, open, pickApp, join, onUsb, unseen };

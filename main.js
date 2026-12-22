@@ -109,13 +109,13 @@ async function startDriveWatch() {
   lastLetters = await present();
   let looking = false, ticks = 0;
   setInterval(async () => {
-    if (!win || busy || looking) return;
+    if (!win || looking) return;
     looking = true;
     try {
       const now = await present();
       // Nothing tells us when an iPhone is unlocked or trusts this computer, so ask it again now and then.
-      const again = known.some(d => d.waiting) && ++ticks % 3 === 0;
-      if (now !== lastLetters || again) { lastLetters = now; if (!busy) send('drives-changed'); }
+      const again = !busy && known.some(d => d.waiting) && ++ticks % 3 === 0;
+      if (now !== lastLetters || again) { lastLetters = now; send('drives-changed'); }
     } finally { looking = false; }
   }, 2000);
 }

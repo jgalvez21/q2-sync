@@ -36,7 +36,7 @@ test('finds the iPhone on the cable and One Player in it', async t => {
   assert.deepEqual([d.label, d.app.name, d.mounted, d.free, d.size], ['iPhone de José', 'One Player', true, 50e9, 256e9]);
   assert.deepEqual(d.apps.map(a => a.name), ['One Player', 'Video']);
   assert.equal((await iphone.listDrives('com.example.video'))[0].app.name, 'Video');
-  assert.equal(await iphone.signature(), f.options.udid);
+  assert.match(await iphone.signature(), new RegExp(f.options.udid));
 });
 
 test('says what to do when it can’t be used yet', async t => {
@@ -49,6 +49,19 @@ test('says what to do when it can’t be used yet', async t => {
   assert.deepEqual(await problem(), ['One Player isn’t on this iPhone. Choose another app in Options.', false]);
   f.options.apps = [{ CFBundleIdentifier: 'com.example.one', CFBundleDisplayName: 'One Player' }];
   assert.deepEqual(await problem(), ['One Player is on this iPhone, but it doesn’t share its files over USB.', false]);
+});
+
+test('an iPhone the USB port sees but the service doesn’t', { skip: process.platform !== 'linux' }, () => {
+  const dir = temp();
+  for (const [d, idVendor, idProduct, serial] of [['1-2', '05ac', '12a8', '000081400001ABCD12345678'], ['1-3', '05ac', '024f', 'KEYBOARD'], ['usb1', '1d6b', '0002', 'x']]) {
+    fs.mkdirSync(path.join(dir, d));
+    for (const [k, v] of Object.entries({ idVendor, idProduct, serial })) fs.writeFileSync(path.join(dir, d, k), v + '\n');
+  }
+  assert.deepEqual(iphone.onUsb(dir), ['00008140-0001ABCD12345678']);
+  assert.match(iphone.unseen({ code: 'NO_SERVICE' }, false), /apt install usbmuxd/);
+  assert.match(iphone.unseen({ code: 'NO_SERVICE' }, true), /plug it in again/);
+  assert.match(iphone.unseen({ code: 'LOST' }), /restart usbmuxd/);
+  assert.match(iphone.unseen(null), /Trust/);
 });
 
 test('nothing connected, or no service: no iPhones, no errors', async t => {

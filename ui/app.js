@@ -54,7 +54,10 @@ function toast(text, isError) {
 // ---------------------------------------------------------------- drives
 async function refreshDrives(prefer) {
   const want = prefer || $('driveSelect').value || settings.drive;
+  const before = chosen();
   drives = await window.q2.drives($('allDrives').checked);
+  // The one being synced stays chosen, even just unplugged: the sync says what happened.
+  if (running && before && !drives.some(d => d.letter === before.letter)) drives.push(before);
   const sel = $('driveSelect');
   sel.innerHTML = '';
   for (const d of drives) {
@@ -65,7 +68,7 @@ async function refreshDrives(prefer) {
   }
   if (drives.some(d => d.letter === want)) sel.value = want;
   renderDevice();
-  await refreshYtm();
+  if (!running) await refreshYtm();
 }
 
 function renderDevice() {
@@ -322,7 +325,7 @@ window.q2.on('progress', p => {
   $('actMeta').textContent = bits.join(' · ');
   setStatus('Syncing… you can keep using your PC.');
 });
-window.q2.on('drives-changed', () => { if (!running) refreshDrives(); });
+window.q2.on('drives-changed', () => refreshDrives());
 
 $('phoneApp').addEventListener('change', () => { settings.phoneApp = $('phoneApp').value; persist(); refreshDrives(); });
 $('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); $('stats').classList.add('hidden'); });

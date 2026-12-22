@@ -113,7 +113,7 @@ async function start(root, options = {}) {
           case 11: return reply(2, list({ Model: 'iPhone17,1', FSTotalBytes: 256e9, FSFreeBytes: o.free, FSBlockSize: 4096 }));
           case 13: { const mode = { 1: 'r', 2: 'r+', 3: 'w', 4: 'w+', 5: 'a', 6: 'a+' }[Number(data.readBigUInt64LE(0))]; const fd = fs.openSync(real(texts(8)[0]), mode); handles.set(next, { fd, pos: 0 }); const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(next++)); return reply(14, b); }
           case 15: { const h = file(), b = Buffer.alloc(Math.min(Number(data.readBigUInt64LE(8)), 1 << 22)); const n = fs.readSync(h.fd, b, 0, b.length, h.pos); h.pos += n; return reply(2, b.subarray(0, n)); }
-          case 16: { const h = file(); o.written += payload.length; if (o.unplugAfter && o.written > o.unplugAfter) { unplug(); return; } h.pos += fs.writeSync(h.fd, payload, 0, payload.length, h.pos); return status(0); }
+          case 16: { const h = file(); o.written += payload.length; if (o.unplugAfter && o.written > o.unplugAfter) { unplug(); return; } h.pos += fs.writeSync(h.fd, payload, 0, payload.length, h.pos); if (o.delay) return new Promise(r => setTimeout(r, o.delay)).then(() => status(0)); return status(0); }
           case 20: { fs.closeSync(file().fd); handles.delete(Number(data.readBigUInt64LE(0))); return status(0); }
           case 24: { const [a, b] = texts(0); fs.renameSync(real(a), real(b)); return status(0); }
           case 30: { const t = Number(data.readBigUInt64LE(0)) / 1e9; fs.utimesSync(real(texts(8)[0]), t, t); return status(0); }
@@ -133,7 +133,8 @@ async function start(root, options = {}) {
       switch (q.MessageType) {
         case 'ListDevices': return say({ DeviceList: plugged ? [
           { DeviceID: 7, MessageType: 'Attached', Properties: { ConnectionType: 'USB', DeviceID: 7, SerialNumber: o.udid, LocationID: 0, ProductID: 4776 } },
-          { DeviceID: 8, MessageType: 'Attached', Properties: { ConnectionType: 'Network', DeviceID: 8, SerialNumber: 'WIFI', EscapedFullServiceName: 'wifi', NetworkAddress: Buffer.alloc(128, 16) } }] : [] });
+          { DeviceID: 8, MessageType: 'Attached', Properties: { ConnectionType: 'Network', DeviceID: 8, SerialNumber: 'WIFI', EscapedFullServiceName: 'wifi', NetworkAddress: Buffer.alloc(128, 16) } },
+          ...(o.second ? [{ DeviceID: 9, MessageType: 'Attached', Properties: { ConnectionType: 'USB', DeviceID: 9, SerialNumber: 'SECOND' } }] : [])] : [] });
         case 'ReadBUID': return say({ BUID: 'BUID' });
         case 'ReadPairRecord': return say(o.trusted ? { PairRecordData: plist.build(pair) } : { MessageType: 'Result', Number: 2 });
         case 'Connect': {

@@ -94,6 +94,19 @@ const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdi
   for (let i = 0; i < 6; i++) assert.equal(has(`big/${i}.flac`), 4 << 20);
   assert.deepEqual(fs.readdirSync(path.join(phone.documents, 'Music/big')).filter(n => n.endsWith('.q2part')), []);
 
+  // Another iPhone plugged in while this one syncs: it's listed right away, and the sync goes on
+  for (let i = 0; i < 4; i++) put('one', `slow/${i}.flac`, 4 << 20);
+  phone.options.delay = 500;
+  const both = await sync('one', [], async page => {
+    phone.options.second = true;
+    await page.waitForFunction(() => document.querySelectorAll('#driveSelect option').length === 2, null, { timeout: 7000 });
+    assert.ok(await page.isVisible('#stopBtn'), 'still syncing');
+    assert.equal(await page.isDisabled('#syncBtn'), true);
+    await page.screenshot({ path: path.join(shots, 'iphone-second.png') });
+  });
+  assert.equal(both.what, 'Copied 4 files');
+  phone.options.second = false; phone.options.delay = 0;
+
   // Locked: says so, and comes back by itself
   phone.options.locked = true;
   const { app, page } = await open('one');
