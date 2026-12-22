@@ -237,8 +237,10 @@ async function refreshFw() {
     $('fwTitle').textContent = `The update to Q2 Pod ${latest.version} is on the card`;
     $('fwDesc').textContent = `Eject the card and put it in the Q2. ${FW_STEPS} If About on the Q2 already says ${latest.version}, it’s installed.`;
   } else {
-    $('fwTitle').textContent = `Q2 Pod ${latest.version} is the latest`;
-    $('fwDesc').textContent = (!card ? '' : card.version === latest.version ? 'The copy on the card is damaged or was changed: don’t install it, replace it. ' : card.version ? `The card has the update to ${card.version}; this replaces it. ` : 'The card’s update.tar isn’t a Q2 update; this replaces it. ')
+    const spoiled = !!card && card.version === latest.version;
+    if (spoiled && runOf(letter).act && runOf(letter).act.firmware) { runOf(letter).act = null; renderRun(); }   // it said it was fine
+    $('fwTitle').textContent = spoiled ? 'Don’t install the update on the card' : `Q2 Pod ${latest.version} is the latest`;
+    $('fwDesc').textContent = (!card ? '' : spoiled ? 'It’s damaged or was changed: replace it. ' : card.version ? `The card has the update to ${card.version}; this replaces it. ` : 'The card’s update.tar isn’t a Q2 update; this replaces it. ')
       + `Downloads it (${fmt(latest.size)}), checks it’s complete and matches its author’s checksum, and puts it on the card. The Q2 doesn’t change until you install it there.`;
   }
   updateButtons();
@@ -255,7 +257,7 @@ async function putFirmware() {
   const ok = !r.error && !r.cancelled;
   Object.assign(run, { on: false,
     status: ok ? 'Eject the card before unplugging it.' : r.cancelled ? 'Stopped. The card is as it was.' : 'Ready',
-    act: ok ? { title: 'The update is on the card', file: `Q2 Pod ${r.version}: complete, and it matches its author’s checksum.`, pct: 100 } : null });
+    act: ok ? { title: 'The update is on the card', file: `Q2 Pod ${r.version}: complete, and it matches its author’s checksum.`, pct: 100, firmware: true } : null });
   renderDevice();
   if (r.error) toast(`Couldn’t put the update on the card: ${r.error}.`, true);
   else if (ok) toast(`Q2 Pod ${r.version} is ready on the card.`);
