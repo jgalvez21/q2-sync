@@ -2,8 +2,9 @@
 # folders again for each song; this remembers what it has seen, so a song costs little more than its bytes.
 # The same commands and answers as wpd.cs: a command per line on the input, tabs between fields, and every answer
 # ends with OK or ERR. Ids are 'storage:handle'.   python3 mtp.py SERIAL [GNOME'S ADDRESS OF THE PHONE]
-# Only one program can hold the phone, so GNOME lets go of it at 'open' and gets it back when this ends.
-import calendar, ctypes, errno, fcntl, os, socket, struct, subprocess, sys, threading, time
+# Only one program can hold the phone, so GNOME's is ended at 'open', and GNOME gets the phone back when this ends.
+# What happened while connecting is left in ~/.cache/q2-sync-phone.log.
+import calendar, ctypes, errno, fcntl, os, signal, socket, struct, subprocess, sys, threading, time
 
 FOLDER, ROOT = 0x3001, 0xFFFFFFFF
 FORMATS = {'mp3': 0x3009, 'wav': 0x3008, 'aif': 0x3007, 'aiff': 0x3007, 'wma': 0xB901, 'ogg': 0xB902, 'aac': 0xB903, 'm4a': 0xB982, 'flac': 0xB906}
@@ -19,18 +20,21 @@ ANSWERS = {0x2009: ('0x80070490', 'Element not found.'), 0x200C: ('0x80070070', 
 # ---- the USB device, through the kernel's usbfs
 class Bulk(ctypes.Structure): _fields_ = [('ep', ctypes.c_uint), ('len', ctypes.c_uint), ('timeout', ctypes.c_uint), ('data', ctypes.c_void_p)]
 def code(way, n, size): return way << 30 | size << 16 | ord('U') << 8 | n
-BULK, CLEAR_HALT, CLAIM, RELEASE = code(3, 2, ctypes.sizeof(Bulk)), code(2, 21, 4), code(2, 15, 4), code(2, 16, 4)
+BULK, CLEAR_HALT, CLAIM, RELEASE, RESET = code(3, 2, ctypes.sizeof(Bulk)), code(2, 21, 4), code(2, 15, 4), code(2, 16, 4), code(0, 20, 0)
 SYS = '/sys/bus/usb/devices'
 def read(*parts):
     try:
         with open(os.path.join(SYS, *parts)) as f: return f.read().strip()
     except OSError: return ''
 
+def find(serial):
+    found = [d for d in os.listdir(SYS) if ':' not in d and read(d, 'serial') == serial]
+    if not found: raise lost('The phone isn’t on the USB port.')
+    return found[0], '/dev/bus/usb/%03d/%03d' % (int(read(found[0], 'busnum')), int(read(found[0], 'devnum')))
+
 class Usb:
     def __init__(self, serial):
-        found = [d for d in os.listdir(SYS) if ':' not in d and read(d, 'serial') == serial]
-        if not found: raise lost('The phone isn’t on the USB port.')
-        d = found[0]
+        d, node = find(serial)
         # Still image class, or a maker's own called MTP
         faces = sorted(i for i in os.listdir(os.path.join(SYS, d)) if i.startswith(d + ':')
                        and ((read(d, i, 'bInterfaceClass'), read(d, i, 'bInterfaceSubClass')) == ('06', '01') or read(d, i, 'interface') == 'MTP'))
@@ -44,7 +48,7 @@ class Usb:
             elif kind == 'Bulk' and address & 0x80: self.into = address
             elif kind == 'Bulk': self.out = address; self.packet = int(read(d, faces[0], e, 'wMaxPacketSize'), 16) & 0x7ff
         if self.out is None or self.into is None: raise Failed('0x802A0002', 'The phone’s USB isn’t as expected.')
-        self.fd = os.open('/dev/bus/usb/%03d/%03d' % (int(read(d, 'busnum')), int(read(d, 'devnum'))), os.O_RDWR | os.O_CLOEXEC)
+        self.fd = os.open(node, os.O_RDWR | os.O_CLOEXEC)
         try: fcntl.ioctl(self.fd, CLAIM, struct.pack('I', self.face))
         except OSError: os.close(self.fd); raise
         self.buffer = ctypes.create_string_buffer(CHUNK)
@@ -69,6 +73,14 @@ class Usb:
         for ep in (self.out, self.into):
             try: fcntl.ioctl(self.fd, CLEAR_HALT, struct.pack('I', ep))
             except OSError: pass
+    # What was left halfway for the program before
+    def drain(self):
+        try:
+            for _ in range(2000): self.read(200)
+        except OSError: pass
+    def reset(self):
+        try: fcntl.ioctl(self.fd, RESET, 0)
+        except OSError: pass
     # What the phone says on its own (new files…) isn't needed, but it may wait for someone to take it
     def listen(self):
         heard = ctypes.create_string_buffer(1024)
@@ -99,6 +111,7 @@ class Cable:
         if not data: raise OSError(errno.ENODEV, 'gone')
         return data
     def unstall(self): pass
+    drain = reset = unstall
     def close(self): self.s.close()
 
 # ---- MTP
@@ -245,21 +258,44 @@ def gio(*args):
     try: return subprocess.run(['gio', *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
 
-# GNOME resets the phone when it lets go of it, and may take it again when it comes back.
-def connect(serial, address):
-    pretend, until = os.environ.get('Q2SYNC_MTP'), time.monotonic() + 20
-    while True:
-        if address: gio('mount', '-u', address)
-        usb = None
+def log(what):
+    try:
+        with open(os.path.expanduser('~/.cache/q2-sync-phone.log'), 'a') as f: f.write(time.strftime('%F %T ') + what + '\n')
+    except OSError: pass
+
+# Asked to let go of the phone (unmount), GNOME resets its USB, and a phone may then leave File transfer mode. When its
+# program for this phone just ends, the phone doesn't notice.
+def take(node):
+    ended = 0
+    for pid in filter(str.isdigit, os.listdir('/proc')):
         try:
+            with open('/proc/%s/comm' % pid) as f:
+                if f.read().strip() != 'gvfsd-mtp': continue
+            if any(os.readlink(e.path) == node for e in os.scandir('/proc/%s/fd' % pid)): os.kill(int(pid), signal.SIGTERM); ended += 1
+        except OSError: pass
+    if ended: log('ended GNOME’s program'); time.sleep(.3)
+
+def connect(serial, address):
+    pretend, until, tries = os.environ.get('Q2SYNC_MTP'), time.monotonic() + 25, 0
+    log('--- connecting')
+    while True:
+        usb = None; tries += 1
+        try:
+            if address: take(find(serial)[1])
             usb = Cable(pretend) if pretend else Usb(serial)
+            usb.drain()
             phone = Phone(usb)
-            if phone.stores(): return usb, phone
+            stores = phone.stores()
+            log('connected, %d storages' % len(stores))
+            if stores: return usb, phone
             raise lost('The phone shows no storage.')
         except (OSError, Failed) as e:
+            log('try %d: %s' % (tries, e))
+            if usb and tries == 3: log('resetting the USB'); usb.reset()
             if usb: usb.close()
             if isinstance(e, OSError) and e.errno in (errno.EACCES, errno.EPERM): raise lost('Linux doesn’t let Q2 Sync use the phone’s USB.')
             if time.monotonic() > until or pretend: raise lost(str(e))
+            if address and tries > 3: gio('mount', '-u', address)       # whatever still holds it
             time.sleep(1)
 
 def main():
@@ -275,10 +311,10 @@ def main():
                 else:
                     for f in getattr(phone, name)(*a) or []: say(*f)
                 say('OK')
-            except Failed as e: say('ERR', e.code, e)
-            except OSError as e: say('ERR', '0x80004005', e.strerror or e)
+            except Failed as e: log('%s: %s' % (name, e)); say('ERR', e.code, e)
+            except OSError as e: log('%s: %s' % (name, e)); say('ERR', '0x80004005', e.strerror or e)
     finally:
         if phone: phone.close(); usb.close()
-        if address: gio('mount', address)
+        if address: log('GNOME has it back' if gio('mount', address) else 'GNOME couldn’t take it back')
 
 if __name__ == '__main__': main()

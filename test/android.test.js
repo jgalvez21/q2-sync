@@ -93,6 +93,7 @@ test('no direct way to the phone: through GNOME', { skip: process.platform !== '
   const store = await direct(t);
   process.env.Q2SYNC_MTP += '-other';
   const [d] = await android.listDrives(''), files = await android.open(d);
+  assert.match(files.slow, /isn’t on the USB port/);
   await files.copyIn(song(3000), android.join(d.root, 'a.mp3'), () => { }).done;
   assert.equal(fs.statSync(path.join(store, 'a.mp3')).size, 3000);
   files.close();

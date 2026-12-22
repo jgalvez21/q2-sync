@@ -100,8 +100,8 @@ async function openLinux(drive) {
     w.end();
     await back();
     for (let i = 0; i < 40 && !fs.existsSync(drive.dir); i++) await new Promise(r => setTimeout(r, 500));
-    if (!fs.existsSync(drive.dir)) throw problem(GONE);
-    return openGnome(drive);
+    if (!fs.existsSync(drive.dir)) throw problem(`Couldn’t connect to the phone: ${e.detail || e.message} ${CHOOSE}`);
+    return Object.assign(openGnome(drive), { slow: `Copied through GNOME, which is slower. The direct way failed: ${e.detail || e.message}` });
   }
 }
 
@@ -231,7 +231,7 @@ function helper(child = startWpd()) {
 }
 function wpdError(code, text) {
   const LOST = ['0x8007001F', '0x80070015', '0x800710DF', '0x8007048F', '0x802A0002', '0x80070037', '0x800706BA'];     // not working, not ready, not connected…
-  if (LOST.includes(code)) return problem(GONE, 'LOST');
+  if (LOST.includes(code)) return Object.assign(problem(GONE, 'LOST'), { detail: text });
   if (code === '0x80070070') return problem('The phone is full.', 'ENOSPC');
   if (code === '0x80070005') return problem('The phone doesn’t allow it. Unlock it and try again.', 'EACCES');
   return problem(text || `Windows answered ${code}.`, code);
