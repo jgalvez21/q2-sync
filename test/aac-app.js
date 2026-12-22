@@ -46,7 +46,7 @@ const libraryOf = c => fs.readdirSync(lib(c), { recursive: true }).sort().map(f 
     const cfg = path.join(work, c, 'cfg');
     if (!fs.existsSync(cfg)) {
       fs.mkdirSync(cfg, { recursive: true });
-      fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ source: lib(c), mirror: true, ytmAuto: false, allDrives: true, usbFolder: 'Music', subFolder: 'Music', drive: letter }));
+      fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ source: lib(c), mirror: true, ytmAuto: false, allDrives: !letter.endsWith(':') || letter === device, usbFolder: 'Music', subFolder: 'Music', drive: letter }));
     }
     const before = libraryOf(c);
     const app = await _electron.launch({ executablePath: exe, args: [`--user-data-dir=${cfg}`, ...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : [])], env });

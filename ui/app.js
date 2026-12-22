@@ -378,7 +378,7 @@ async function go(previewOnly) {
 
   if (r.preview) {
     end(!s.copyCount && !s.deleteCount ? `Your ${on} is already up to date.`
-      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details for conflicts.' : ''}`,
+      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details.' : ''}`,
     { act: null, ...results });
     return;
   }
