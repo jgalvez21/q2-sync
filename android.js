@@ -15,6 +15,7 @@ const LINUX = process.platform === 'linux';
 const problem = (message, code) => Object.assign(new Error(message), { code });
 const CHOOSE = 'Unlock the phone, open its USB notification and choose File transfer.';
 const GONE = 'The phone was disconnected.';
+const STOP_MS = Number(process.env.Q2SYNC_STOP_MS) || 20000;
 const blank = (id, label) => ({ letter: `android:${id}`, phone: true, android: true, id, label, root: '', fs: '', size: 0, free: 0, mounted: false, removable: true, apps: [], app: null });
 const pick = (stores, chosen) => stores.find(s => s.id === chosen) || stores[0];
 
@@ -124,7 +125,8 @@ function openLinux(drive) {
           else if (code === 0) { upTo(total); resolve(); } else reject(new Error(fs.existsSync(drive.dir) ? gioError(errors) || 'gio couldn’t copy it.' : GONE));
         });
       });
-      return { stream: { destroy(e) { stopped = e || new Error('Stopped'); child.kill(); } }, done };
+      // A song cut midway can leave the phone's MTP waiting for the rest, so stopping lets it finish; only one that hangs is cut.
+      return { stream: { destroy(e) { const t = setTimeout(() => { stopped = e || new Error('Stopped'); child.kill(); }, STOP_MS); child.on('close', () => clearTimeout(t)); } }, done };
     },
     readText: p => fsp.readFile(p, 'utf8'),
     async writeText(p, text) {

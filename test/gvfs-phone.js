@@ -15,7 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ARTISTS = 150, SONGS = 12, MB = Number(process.env.SONG_MB) || 10;
 const env = { ...process.env, XDG_RUNTIME_DIR: at('run'), HOME: at('home'), FAKE_STORE: at('store'), FAKE_LOG: at('log'), LC_ALL: 'C.UTF-8',
   FAKE_US: process.env.FAKE_US || '1000', FAKE_MBS: process.env.FAKE_MBS || '35' };
-Object.assign(process.env, env, { Q2SYNC_GVFS: at('run/gvfs') });
+Object.assign(process.env, env, { Q2SYNC_STOP_MS: '1000', Q2SYNC_GVFS: at('run/gvfs') });
 
 (async () => {
   for (const d of ['run/gvfs', 'home', 'songs', ...Array.from({ length: ARTISTS }, (_, i) => `store/Music/Artist ${i}/Album`)]) fs.mkdirSync(at(d), { recursive: true });
@@ -65,7 +65,12 @@ Object.assign(process.env, env, { Q2SYNC_GVFS: at('run/gvfs') });
     assert.deepEqual([again.done, again.errors], [1, []]);
     assert.ok(fs.readFileSync(real(songs[1])).equals(fs.readFileSync(songs[1].src)));
 
-    const dst = songs[2].dst.replace('.flac', ' 2.flac');       // stopped midway: nothing half copied stays
+    const last = {}, two = songs.slice(5, 7).map(c => ({ ...c, dst: c.dst.replace('.flac', ' 3.flac') }));       // Stop lets the song finish
+    setTimeout(() => { last.cancelled = true; last.stream.destroy(new Error('Stopped')); }, 200);
+    const finished = await copy(two, last);
+    assert.deepEqual([finished.done, finished.errors, fs.statSync(real(two[0])).size, fs.existsSync(real(two[1]))], [1, [], MB << 20, false]);
+
+    const dst = songs[2].dst.replace('.flac', ' 2.flac');       // one that hangs is cut: nothing half copied stays
     const long = at('songs', 'long.flac'), size = 200 << 20, job = {};
     fs.writeFileSync(long, Buffer.alloc(size, 5));
     let midway;
