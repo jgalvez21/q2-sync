@@ -6,9 +6,11 @@ const { execFile } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
+const { copyAll, BATCH_BYTES } = require('./copy');
 const local = require('./files');
 const iphone = require('./iphone');
 const firmware = require('./firmware');
+const android = require('./android');
 const LINUX = process.platform === 'linux';
 const linux = LINUX ? require('./linux') : null;
 const HAS_MICA = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22000;
@@ -31,6 +33,7 @@ const defaults = () => ({
   subFolder: 'Music',
   phoneFolder: 'Music',
   phoneApp: '',
+  phoneStorage: '',
   musicOnly: true,
   mirror: false,
   allDrives: false,
@@ -67,16 +70,17 @@ function powershell(script) {
 // file system's id on Linux), root is where its files are (E:\ or /media/you/CARD).
 let known = [];
 async function listDrives(all) {
-  const [cards, phones] = await Promise.all([
-    (LINUX ? linux.listDrives(all) : windowsDrives(all).then(l => l.map(d => ({ ...d, root: d.letter + '\\', mounted: true })))).catch(() => []),
-    iphone.listDrives(loadSettings().phoneApp)]);
-  known = [...cards, ...phones];
+  const [cards, phones, androids] = await Promise.all([
+    (LINUX ? linux.listDrives(all) : windowsDrives(all).then(l => l.map(d => ({ ...d, root: d.letter + '\\', mounted: true })))),
+    iphone.listDrives(loadSettings().phoneApp), android.listDrives(loadSettings().phoneStorage)].map(p => p.catch(() => [])));
+  known = [...cards, ...phones, ...androids];
   return known;
 }
 const deviceOf = letter => known.find(d => d.letter === letter && d.mounted);
 const driveOf = letter => { const d = deviceOf(letter); return d && !d.phone ? d : undefined; };
-const openFiles = drive => (drive.phone ? iphone.open(drive) : local);
-const nameOf = drive => (drive.phone ? 'iPhone' : 'card');
+const openFiles = drive => (drive.phone ? phones(drive).open(drive) : local);
+const nameOf = drive => (drive.android ? 'phone' : drive.phone ? 'iPhone' : 'card');
+const phones = drive => (drive.android ? android : iphone);
 
 async function windowsDrives(all) {
   if (process.platform !== 'win32') return [];
@@ -105,7 +109,7 @@ function presentLetters() {
   return s;
 }
 async function startDriveWatch() {
-  const present = async () => presentLetters() + '|' + await iphone.signature();
+  const present = async () => presentLetters() + '|' + await iphone.signature() + '|' + await android.signature();
   lastLetters = await present();
   let looking = false, ticks = 0;
   setInterval(async () => {
@@ -177,8 +181,9 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     keep.add(key);
     if (fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); return; }
     const existing = onCard.get(key);
+    if (existing && files.noTimes) existing.mtimeMs = card.realTime(state, key, existing);
     const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, freed: existing ? existing.size : 0 };
-    switch (card.decide(st, existing, state, key, me, files !== local)) {
+    switch (card.decide(st, existing, state, key, me, files.inApp)) {
       case 'same': plan.same++; plan.seen.push({ key, card: existing }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
@@ -199,6 +204,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
       if (downloads && f.full.startsWith(downloads)) continue;   // songs downloaded on the Q2
       if ((musicOnly || files !== local) && !isMusic(f.name)) continue;   // leave non-music things alone, above all the iPhone app's own
       const extra = { key, path: f.full, rel: files.path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs };
+      if (files.noTimes) extra.mtimeMs = card.realTime(state, key, f);
       const kind = card.decideExtra(state, key, me);
       if (kind === 'mine') plan.del.push(extra);
       else if (kind === 'foreign') plan.foreign.push(extra);
@@ -298,13 +304,13 @@ async function run(opts, previewOnly) {
     const drive = drives.find(d => d.letter === opts.drive && d.mounted);
     if (!drive) {
       const phone = drives.find(d => d.letter === opts.drive && d.phone);
-      if (phone || /^iphone:/.test(opts.drive)) return { error: (phone && phone.problem) || 'The iPhone isn’t connected. Plug it in and try again.' };
+      if (phone || /^(iphone|android):/.test(opts.drive)) return { error: (phone && phone.problem) || `The ${/^iphone/.test(opts.drive) ? 'iPhone' : 'phone'} isn’t connected. Plug it in and try again.` };
       return { error: 'The SD card isn’t connected. Insert it (or plug in the Q2) and try again.' };
     }
     const on = nameOf(drive);
     if (drive.readOnly && !previewOnly) return { error: 'The card is read-only. Check the lock switch on its adapter, or the card for errors.' };
     const folder = card.cardFolder(opts.subFolder);
-    const dstRoot = drive.phone ? iphone.join(drive.root, folder) : path.join(drive.root, folder);
+    const dstRoot = drive.phone ? phones(drive).join(drive.root, folder) : path.join(drive.root, folder);
 
     const withSep = p => (p.endsWith(path.sep) ? p : p + path.sep);
     const a = withSep(srcRoot.toLowerCase()), b = withSep(dstRoot.toLowerCase());
@@ -340,46 +346,42 @@ async function run(opts, previewOnly) {
       try { await files.remove(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
     }
 
-    let done = 0, copied = 0, lastSend = 0;
+    let done = 0, copied = 0, lastSend = 0, current = null;
     const started = Date.now();
     const total = summary.copyBytes;
     let saved = Date.now();
-    for (let i = 0; i < plan.copy.length; i++) {
-      if (job.cancelled || files.lost) break;
-      const c = plan.copy[i];
-      const tmp = c.dst + PART;
-      const tick = force => {
-        const now = Date.now();
-        if (!force && now - lastSend < 120) return;
-        lastSend = now;
-        const secs = (now - started) / 1000;
-        const speed = secs > 0.5 ? done / secs : 0;
-        send('progress', { letter: job.letter, index: i + 1, count: plan.copy.length, file: c.rel, done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
-      };
-      tick(true);
-      try {
-        await files.mkdir(files.path.dirname(c.dst));
-        const copy = files.copyIn(c.src, tmp, n => { done += n; tick(false); });
-        job.stream = copy.stream;
-        await copy.done;
-        await files.remove(c.dst);
-        await files.rename(tmp, c.dst);
-        try { await files.setTime(c.dst, c.mtime); } catch { }
+    const tick = force => {
+      const now = Date.now();
+      if (!force && now - lastSend < 120) return;
+      lastSend = now;
+      const secs = (now - started) / 1000;
+      const speed = secs > 0.5 ? done / secs : 0;
+      send('progress', { letter: job.letter, index: current.i + 1, count: plan.copy.length, file: current.c.rel, done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
+    };
+    const time = await copyAll({
+      files, root: drive.root, list: plan.copy, part: PART, job,
+      tight: !drive.phone && drive.free - Math.max(needed, 0) < 4 * BATCH_BYTES,
+      onFile: (c, i) => { current = { c, i }; tick(true); },
+      onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
+      onDone: async c => {
         card.noteCopied(state, c.key, c, me);
+        if (files.noTimes) card.noteTime(state, c.key, await files.time(c.dst).catch(() => 0));
         copied++;
         // Now and then, so a card pulled out midway still has a record of most of it
         if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }
-      } catch (e) {
-        try { await files.remove(tmp); } catch { }
-        if (!job.cancelled) errors.push(`${c.rel}: ${e.message}`);
-        if (files.lost) break;   // unplugged: the rest would fail the same way
-      }
+      },
+      onError: (c, e) => { if (!job.cancelled) errors.push(`${c.rel}: ${e.message}`); },
+    });
+    // Says which side was slow, when there was enough to tell
+    if (copied && done > 100 * 1024 * 1024 && files.sync) {
+      const speed = `${fmt(done / (time.totalMs / 1000))}/s on average`;
+      summary.notes.unshift(time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
     }
-    job.stream = null;
     if (opts.mirror && !files.lost) await removeEmptyDirs(job, files, dstRoot, plan.del.filter(d => !d.leftover));
     try { if (!files.lost) await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
+    if (files.sync) { try { await files.sync(drive.root); } catch (e) { errors.push(`Couldn’t finish writing the ${on}: ${e.message}`); } }
     send('progress', { letter: job.letter, index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
-    return { done: true, app: drive.phone ? drive.app.name : null, copied, removed, errors, stopped: job.cancelled || files.lost, summary };
+    return { done: true, app: files.inApp ? drive.app.name : null, copied, removed, errors, stopped: job.cancelled || files.lost, summary };
   } catch (e) {
     return { error: e.message };
   } finally {
@@ -596,5 +598,5 @@ else {
     createWindow();
     startDriveWatch();
   });
-  app.on('window-all-closed', () => { for (const job of jobs.values()) job.cancelled = true; app.quit(); });
+  app.on('window-all-closed', () => { for (const job of jobs.values()) job.cancelled = true; android.end(); app.quit(); });
 }

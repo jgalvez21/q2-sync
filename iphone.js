@@ -313,7 +313,7 @@ async function open(drive) {
   try { afc = await openDocuments(session, drive.app.id); } finally { session.close(); }
   const gone = e => e.code === 'ENOENT';
   return {
-    path: posix,
+    path: posix, inApp: true,
     get lost() { return afc.lost; },
     async exists(p) { try { await afc.stat(p); return true; } catch (e) { if (gone(e)) return false; throw e; } },
     async list(dir) {

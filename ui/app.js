@@ -11,7 +11,8 @@ const anyRunning = () => Object.values(runs).some(r => r.on);
 const LINUX = document.documentElement.classList.contains('linux');
 const chosen = () => drives.find(d => d.letter === $('driveSelect').value);
 const isPhone = () => !!(chosen() && chosen().phone);
-const place = () => (isPhone() ? 'iPhone' : 'card');
+const wordFor = d => (d && d.android ? 'phone' : d && d.phone ? 'iPhone' : 'card');
+const place = () => wordFor(chosen());
 const cardLabel = d => (LINUX || d.phone ? d.label || 'SD card' : d.letter);
 
 const fmt = b => {
@@ -93,7 +94,7 @@ function renderDeviceCard(d) {
   $('ejectBtn').disabled = !d || running();
   if (!d) {
     $('deviceTitle').textContent = 'Insert your Q2’s SD card';
-    $('deviceSub').textContent = 'Use a card reader, or plug in the Q2 in USB storage mode. An iPhone with One Player works too.';
+    $('deviceSub').textContent = 'Use a card reader, or plug in the Q2 in USB storage mode. An iPhone with One Player or an Android phone works too.';
     $('storageFill').style.width = '0';
     $('storageText').innerHTML = '&nbsp;';
     updateButtons();
@@ -130,16 +131,18 @@ function renderDeviceCard(d) {
 function renderPlace(d) {
   const phone = !!(d && d.phone);
   document.body.classList.toggle('phone', phone);
-  $('deviceEyebrow').textContent = phone ? 'iPhone' : 'SD card';
+  $('deviceEyebrow').textContent = !phone ? 'SD card' : d.android ? 'Android phone' : 'iPhone';
   $('statSameLabel').textContent = `already on ${place()}`;
-  $('folderLabel').textContent = phone ? 'Folder on the iPhone' : 'Folder on the card';
-  $('folderDesc').textContent = phone ? 'Inside the app’s files. Leave empty to use no folder.' : 'Leave empty to use the whole card.';
+  $('folderLabel').textContent = `Folder on the ${wordFor(d)}`;
+  $('folderDesc').textContent = phone ? `${d.android ? 'Music is where players look.' : 'Inside the app’s files.'} Leave empty to use no folder.` : 'Leave empty to use the whole card.';
   $('subFolder').placeholder = phone ? 'No folder' : 'Card root';
   $('mirrorDesc').textContent = `Removes them from the ${place()} too. Songs from another computer stay unless you say so.`;
   $('forgetDesc').textContent = `Songs you chose to keep or leave off this ${place()}. Reset to be asked again.`;
   if (shownFor !== phone) { shownFor = phone; $('subFolder').value = settings[phone ? 'phoneFolder' : 'subFolder'] || ''; }
-  $('phoneAppRow').classList.toggle('hidden', !phone || !d.apps.length);
+  $('phoneAppRow').classList.toggle('hidden', !phone || d.apps.length < (d.android ? 2 : 1));
   if (!phone) return;
+  $('phoneAppLabel').textContent = d.android ? 'Storage on the phone' : 'App on the iPhone';
+  $('phoneAppDesc').textContent = d.android ? 'The phone’s own memory or its card.' : 'Where the music goes. Only apps that share files over USB are listed.';
   $('phoneApp').replaceChildren(...d.apps.map(a => new Option(a.name, a.id)));
   $('phoneApp').value = d.app ? d.app.id : '';
 }
@@ -333,7 +336,7 @@ function clearResults() { const run = current(); if (!run.on) Object.assign(run,
 async function go(previewOnly) {
   persist();
   const device = chosen(), opts = options(), letter = device.letter;
-  const on = device.phone ? 'iPhone' : 'card';
+  const on = wordFor(device);
   const run = runOf(letter);
   // Another device may be showing when this one ends: then the message says whose it is.
   const tell = (text, bad) => toast(letter === $('driveSelect').value ? text : `${cardLabel(device)}: ${text}`, bad);
@@ -368,7 +371,7 @@ async function go(previewOnly) {
     if (r.errors && r.errors.length) msg += ` · ${plural(r.errors.length, 'problem')}, see Details`;
     // Files copied over USB aren't in One Player's library until it scans them (its own guide says so).
     const scan = !r.app || !r.copied ? '' : /^one ?player\b/i.test(r.app) ? `To see them, open ${r.app} → Settings → Scan Local Audio Files.` : `If they don’t show up in ${r.app}, import them there.`;
-    end(!device.phone ? 'Eject the card before unplugging it, then rescan the library on your Q2.' : scan || 'You can unplug the iPhone now.',
+    end(!device.phone ? 'Eject the card before unplugging it, then rescan the library on your Q2.' : scan || `You can unplug the ${on} now.`,
       { ...results, act: { title: r.stopped ? 'Stopped' : 'Done', file: msg, pct: 100 } });
     tell(msg + '.' + (scan ? ' ' + scan : ''), r.errors && r.errors.length > 0);
   }
@@ -390,7 +393,7 @@ window.q2.on('progress', p => {
 });
 window.q2.on('drives-changed', () => refreshDrives());
 
-$('phoneApp').addEventListener('change', () => { settings.phoneApp = $('phoneApp').value; persist(); refreshDrives(); });
+$('phoneApp').addEventListener('change', () => { settings[chosen().android ? 'phoneStorage' : 'phoneApp'] = $('phoneApp').value; persist(); refreshDrives(); });
 $('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); refreshFw(); });
 $('refreshBtn').addEventListener('click', () => refreshDrives());
 $('allDrives').addEventListener('change', () => { persist(); refreshDrives(); });
@@ -501,6 +504,9 @@ function startLinux(init) {
   showView('sync');
   for (const b of document.querySelectorAll('#nav .side-item')) b.addEventListener('click', () => showView(b.dataset.view));
   for (const b of document.querySelectorAll('.light')) b.addEventListener('click', () => window.q2.windowButton(b.dataset.action));
+  // The window's buttons turn grey while another window is in use
+  const active = () => document.body.classList.toggle('inactive', !document.hasFocus());
+  window.addEventListener('focus', active); window.addEventListener('blur', active);
   window.q2.on('maximized', on => document.body.classList.toggle('maximized', on));
   $('sideRefresh').addEventListener('click', () => refreshDrives());
   $('toolEject').addEventListener('click', ejectOrMount);

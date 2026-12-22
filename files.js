@@ -3,6 +3,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const { execFile } = require('child_process');
 
 module.exports = {
   path,
@@ -25,7 +26,7 @@ module.exports = {
   copyIn(src, dst, onBytes) {
     const stream = fs.createReadStream(src, { highWaterMark: 1 << 20 });
     const done = new Promise((resolve, reject) => {
-      const w = fs.createWriteStream(dst, { flush: process.platform === 'linux' });   // Linux would keep it in memory and show the copy done too soon
+      const w = fs.createWriteStream(dst);
       const fail = e => { stream.destroy(); w.destroy(); reject(e); };
       stream.on('data', c => onBytes(c.length));
       stream.on('error', fail);
@@ -35,6 +36,10 @@ module.exports = {
     });
     return { stream, done };
   },
+  // Writes out everything still in memory for the card at root (copy.js). Windows doesn't need it.
+  sync: process.platform === 'linux' ? root => new Promise((resolve, reject) => {
+    execFile('sync', ['-f', root], (err, _out, stderr) => (err ? reject(new Error(String(stderr).trim() || err.message)) : resolve()));
+  }) : null,
   readText: p => fsp.readFile(p, 'utf8'),
   writeText: (p, text) => fsp.writeFile(p, text, { flush: true }),
   close() { },

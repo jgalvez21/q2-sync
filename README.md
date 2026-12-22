@@ -1,7 +1,7 @@
 # Q2 Sync
 
 A small app for Windows 11 and Ubuntu that syncs your music library to the SD card of a **Shanling Q2**, or
-to a music app on an **iPhone**.
+to a music app on an **iPhone**, or to an **Android** phone.
 
 ![Q2 Sync on Windows](docs/preview.png)
 ![Q2 Sync on Ubuntu](docs/preview-linux.png)
@@ -58,6 +58,15 @@ deleted there) isn't copied again until it changes or you press **Conflict answe
 
 Q2 Sync talks to the iPhone itself (`iphone.js`), without iTunes or libimobiledevice. The tests use
 a pretend iPhone (`test/fake-iphone.js`).
+
+## Android
+
+Connect the phone, unlock it and choose **File transfer** in its USB notification. The music goes to the
+phone's Music folder, where players find it by themselves. Nothing to install on the phone. Ubuntu Desktop and
+Windows have what this needs: Q2 Sync writes with GNOME's `gio` on Ubuntu, and with Windows Portable Devices on
+Windows (`wpd.cs`, which PowerShell compiles when a phone is looked for). Tested with a pretend phone only.
+
+MTP can't set a song's date, so the record also keeps the one the phone gave it.
 
 ## Q2 Pod firmware
 
