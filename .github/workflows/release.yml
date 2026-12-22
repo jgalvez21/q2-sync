@@ -54,9 +54,13 @@ jobs:
           npm install --no-save playwright-core@1
           node test/windows-card.js "dist/win-unpacked/Q2 Sync.exe" Q: shots
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Test the app with a pretend iPhone
-        run: node test/iphone-app.js "dist/win-unpacked/Q2 Sync.exe" shots
-        timeout-minutes: 5
+      - name: Check the Android part against Windows
+        run: node test/wpd-check.js
+        timeout-minutes: 3
+      - name: Test the app with a pretend iPhone and Android phone
+        shell: bash
+        run: node test/iphone-app.js "dist/win-unpacked/Q2 Sync.exe" shots && node test/android-app.js "dist/win-unpacked/Q2 Sync.exe" shots
+        timeout-minutes: 8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -89,12 +93,14 @@ jobs:
           sudo env "PATH=$PATH" test/slow-card.sh
       - name: Build
         run: npm run dist:linux
-      - name: Test the app with a pretend iPhone
-        timeout-minutes: 5
+      - name: Test the app with a pretend iPhone and Android phone
+        timeout-minutes: 8
         run: |
           npm install --no-save playwright-core@1
           sudo chown root dist/linux-unpacked/chrome-sandbox && sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
           xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
+          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots
+          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots wpd
       - uses: actions/upload-artifact@v4
         with:
           name: ubuntu
