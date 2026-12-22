@@ -30,8 +30,8 @@ class Wire {
   attach(socket) {
     this.socket = socket;
     this.onData = d => { this.chunks.push(d); this.have += d.length; this.feed(); };
-    this.onEnd = e => {
-      this.error = this.error || (e instanceof Error ? e : problem('The iPhone was disconnected.', 'LOST'));
+    this.onEnd = () => {
+      this.error = this.error || problem('The iPhone was disconnected.', 'LOST');      // ECONNRESET, EPIPE… says less
       for (const w of this.waiting.splice(0)) w.reject(this.error);
     };
     socket.on('data', this.onData);
