@@ -99,7 +99,7 @@ test('the record survives the card; a damaged one is empty and a newer one stops
   assert.equal(c.decide(f(1), null, await c.load(root), '__proto__', 'win'), 'copy');
   fs.writeFileSync(path.join(root, '.q2sync/state.json'), '{"v":1,"fil');
   assert.deepEqual(Object.keys((await c.load(root)).files), []);
-  fs.writeFileSync(path.join(root, '.q2sync/state.json'), '{"v":2}');
+  fs.writeFileSync(path.join(root, '.q2sync/state.json'), '{"v":3}');
   await assert.rejects(c.load(root), /newer Q2 Sync/);
 });
 

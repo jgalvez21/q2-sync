@@ -14,12 +14,14 @@ const BATCH_FILES = 200;
 
 // list: [{src, dst, size, mtime}]. onFile(c, i) before each copy, onBytes(n) as it goes, onDone(c) once
 // c is on the card for good, onError(c, e). tight: no room for a batch's temporary files, so one by one.
-// Returns how long it waited for the card to write, and the total: {waitMs, totalMs}.
-async function copyAll({ files, root, list, part, job, tight = false, onFile, onBytes, onDone, onError }) {
+// convert: a converter (convert.js) for the ones marked so; their size becomes the converted file's.
+// Returns how long it waited for the card to write, and the total: {waitMs, convertMs, totalMs}.
+// convertMs is the wait for songs to be converted.
+async function copyAll({ files, root, list, part, job, tight = false, convert = null, onFile, onBytes, onDone, onError }) {
   const batching = !!files.sync && !tight;
   if (files.direct) part = '';
   const started = Date.now();
-  let waitMs = 0;
+  let waitMs = 0, convertMs = 0;
   let batch = [], bytes = 0, writing = Promise.resolve();
   const stop = () => job.cancelled || files.lost;
 
@@ -59,14 +61,22 @@ async function copyAll({ files, root, list, part, job, tight = false, onFile, on
     onFile(c, i);
     try {
       await files.mkdir(files.path.dirname(c.dst));
-      const copy = files.copyIn(c.src, c.dst + part, onBytes);
+      let src = c.src;
+      if (convert && c.convert) {
+        const t = Date.now();
+        const out = await convert.ready(c);
+        convertMs += Date.now() - t;
+        if (stop()) throw new Error('Stopped');
+        src = out.src; c.size = out.size;
+      }
+      const copy = files.copyIn(src, c.dst + part, onBytes);
       job.stream = copy.stream;
       await copy.done;
     } catch (e) {
       if (part) { try { await files.remove(c.dst + part); } catch { } }
       onError(c, e);
       continue;
-    }
+    } finally { if (convert && c.convert) await convert.drop(c); }
     batch.push(c); bytes += c.size;
     if (!batching || bytes >= BATCH_BYTES || batch.length >= BATCH_FILES) await next();
     if (!batching) await writing;
@@ -76,7 +86,7 @@ async function copyAll({ files, root, list, part, job, tight = false, onFile, on
   const t = Date.now();
   await writing;
   waitMs += Date.now() - t;
-  return { waitMs, totalMs: Date.now() - started };
+  return { waitMs, convertMs, totalMs: Date.now() - started };
 }
 
 module.exports = { copyAll, BATCH_BYTES };

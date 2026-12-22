@@ -10,6 +10,7 @@ const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
 const { kindOf } = require('./kind');
+const aac = require('./convert');
 const { copyAll, BATCH_BYTES } = require('./copy');
 const local = require('./files');
 const iphone = require('./iphone');
@@ -38,6 +39,7 @@ const defaults = () => ({
   phoneFolder: 'Music',
   usbFolder: 'Music',
   kinds: {},      // 'card' or 'usb', by the drive's id, where you chose it
+  aac: {},        // the FLAC to AAC choice for a device, by its id, until a sync writes it in the device's record
   phoneApp: '',
   phoneStorage: '',
   musicOnly: true,
@@ -173,10 +175,10 @@ function wanted(name, musicOnly) {
 }
 function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }
 
-// Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; back:
+// Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; old: the other form, FLAC or AAC, of songs already there; back:
 // removed from the card on another computer but still here; del: deleted from this library; foreign: on the card, but never in this library.
 async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, usb, fsType, state, me }) {
-  const plan = { copy: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
+  const plan = { copy: [], old: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
   const onCard = new Map();
   const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
 
@@ -190,30 +192,65 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   if (job.cancelled) return null;
 
   send('status', { letter: job.letter, text: 'Reading your library…' });
-  const keep = new Set();
+  const keep = new Set(), library = [], keyFor = rel => keyOf(targetOf(rel));
+  const targetOf = rel => files.path.join(dstRoot, ...card.cardName(rel).split(path.sep));
   let n = 0;
   await walk(job, local, srcRoot, async (full, name, st) => {
     if (++n % 250 === 0) send('status', { letter: job.letter, text: `Reading your library… ${n.toLocaleString()} files` });
-    if (!wanted(name, musicOnly)) return;
-    plan.libraryFiles++;
-    const rel = path.relative(srcRoot, full);
-    const target = files.path.join(dstRoot, ...card.cardName(rel).split(path.sep));
+    if (wanted(name, musicOnly)) library.push({ full, name, st, rel: path.relative(srcRoot, full) });
+  }, null, () => plan.unread++);
+  if (job.cancelled) return null;
+  plan.libraryFiles = library.length;
+  const m4as = new Set(library.filter(f => /\.m4a$/i.test(f.name)).map(f => keyFor(f.rel)));
+
+  for (const { full, name, st, rel } of library) {
+    if (job.cancelled) return null;
+    // convert: 'aac' for a FLAC this device gets as .m4a, 'list' for a playlist that names some
+    let convert = '', m4a = null;
+    if (aac.isFlac(name)) {
+      m4a = aac.toM4a(rel);
+      if (m4as.has(keyFor(m4a))) { m4a = null; if (state.aac) plan.notes.push(`${rel} — stays FLAC: your library has an M4A with the same name`); }
+      else if (state.aac) convert = 'aac';
+    } else if (state.aac && aac.isList(name)) { try { if (await aac.rewritten(full)) convert = 'list'; } catch { } }
+    const target = targetOf(convert === 'aac' ? m4a : rel);
     const key = keyOf(target);
-    if (keep.has(key)) { plan.skipped.push(`${rel} — the ${on} can’t tell its name from another file’s`); return; }
+    if (keep.has(key)) { plan.skipped.push(`${rel} — the ${on} can’t tell its name from another file’s`); continue; }
     keep.add(key);
-    if (fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); return; }
+    if (!convert && fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); continue; }
+    const lib = { size: st.size, mtimeMs: st.mtimeMs, convert: !!convert };
     const existing = onCard.get(key);
+
+    // The same song as it was before the option was changed: a FLAC, or an .m4a that Q2 Sync made of it
+    let old = null;
+    if (m4a) {
+      const was = keyFor(convert ? rel : m4a), rec = state.files[was], gone = state.removed[was], there = onCard.get(was);
+      if (there && (convert || (rec && rec.src))) {
+        keep.add(was);
+        if (files.noTimes) there.mtimeMs = card.realTime(state, was, there, st);
+        if (card.decide({ ...lib, convert: false }, there, state, was, me) === 'keep-newer') {
+          plan.seen.push({ key: was, card: there });
+          plan.notes.push(`${rel} — the ${on} has a newer one from another computer: kept`);
+          continue;
+        }
+        old = { key: was, path: there.full, size: there.size, rel };
+      } else if (!there && !existing && !state.files[key] && !state.removed[key] && (convert || (rec && rec.src) || (gone && gone.size === st.size))) card.noteRenamed(state, was, key);
+    }
+
     if (existing && files.noTimes) existing.mtimeMs = card.realTime(state, key, existing, st);
-    const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, freed: existing ? existing.size : 0 };
-    switch (card.decide(st, existing, state, key, me, files.inApp)) {
-      case 'same': plan.same++; plan.seen.push({ key, card: existing }); break;
+    const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime,
+      freed: (existing ? existing.size : 0) + (old ? old.size : 0), ...(convert ? { convert, original: st.size } : {}), ...(old ? { old } : {}) };
+    let what = old && !existing ? 'copy' : card.decide(lib, existing, state, key, me, files.inApp);
+    if (what === 'same' && aac.isList(name) && !!convert !== !!(state.files[key] || {}).src) what = 'copy';
+    if (convert === 'aac' && (what === 'copy' || what === 'ask')) file.size = await aac.estimate(full, st.size);
+    switch (what) {
+      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0 }); if (old) plan.old.push({ ...old, to: key }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
       case 'taken': plan.taken++; plan.same++; card.noteTaken(state, key, me); break;
       case 'left-off': plan.notes.push(`${rel} — left off the ${on}, as you chose`); break;
       case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one from another computer: kept`); break;
     }
-  }, null, () => plan.unread++);
+  }
   if (job.cancelled) return null;
 
   // Files that can't be read now (iCloud or a network folder that's offline) aren't deleted ones.
@@ -239,6 +276,7 @@ function summarize(plan, on) {
   const realDel = plan.del.filter(d => !d.leftover);
   return {
     libraryFiles: plan.libraryFiles, same: plan.same,
+    convertCount: plan.copy.filter(c => c.convert === 'aac').length,
     copyCount: plan.copy.length, copyBytes: sum(plan.copy, 'size'),
     deleteCount: realDel.length,
     skipped: plan.skipped,
@@ -253,6 +291,7 @@ function summarize(plan, on) {
   };
 }
 const sum = (list, field) => list.reduce((n, x) => n + (x[field] || 0), 0);
+const aacKey = drive => drive.id || drive.letter;
 const songs = n => `${n.toLocaleString()} song file${n === 1 ? '' : 's'}`;
 const listed = list => list.slice(0, 3).map(f => f.rel).join('\n') + (list.length > 3 ? `\n…and ${(list.length - 3).toLocaleString()} more` : '');
 
@@ -269,6 +308,16 @@ async function settle(plan, state, me, on) {
     if (r.response === 1) plan.copy.push(...plan.back);
     else for (const f of plan.back) card.noteLeftOff(state, f.key, me);
     plan.back = [];
+  }
+
+  const olds = [...plan.old, ...plan.copy.filter(c => c.old).map(c => c.old)];
+  if (olds.length) {
+    const r = await ask({
+      type: 'question', buttons: ['Replace them', 'Cancel'], defaultId: 0, cancelId: 1, title: 'Q2 Sync',
+      message: state.aac ? `Replace ${songs(olds.length)} on the ${on} with AAC copies?` : `Replace ${songs(olds.length)} on the ${on} with your FLACs?`,
+      detail: `Convert FLAC to AAC is ${state.aac ? 'on' : 'off'} for this ${on}. Each one is removed once its replacement is there. Your library doesn’t change.\n${listed(olds)}`,
+    });
+    if (r.response !== 0) return false;
   }
 
   const mine = plan.del.filter(d => !d.leftover);
@@ -359,6 +408,8 @@ async function run(opts, previewOnly) {
     files = await openFiles(drive);
     const state = await card.load(drive.root, files);
     if (!drive.phone && !previewOnly && (usb || !drive.removable) && !Object.keys(state.computers).length && !await firstTime(drive, folder, on)) return { cancelled: true };
+    const chosenAac = loadSettings().aac[aacKey(drive)];
+    if (chosenAac !== undefined) state.aac = chosenAac;
     const plan = await buildPlan({ job, files, on, usb, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
     if (!plan) return { cancelled: true };
     if (previewOnly) return { preview: true, summary: summarize(plan, on) };
@@ -367,21 +418,27 @@ async function run(opts, previewOnly) {
     plan.copy.sort((x, y) => inOrder.compare(x.rel, y.rel));
     const summary = summarize(plan, on);
 
-    const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size');
+    const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size') - sum(plan.old, 'size');
     if (needed > drive.free - 50 * 1024 * 1024 && plan.copy.length) {
       return { error: `Not enough space on the ${on}. You need about ${fmt(needed)} but only ${fmt(drive.free)} is free.`, summary };
     }
 
     if (!drive.phone) state.kind = drive.kind;
     state.computers[me] = { name, last: new Date().toISOString() };
-    for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me);
-    if (!plan.copy.length && !plan.del.length) {
+    for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me, f.src);
+    if (!plan.copy.length && !plan.del.length && !plan.old.length) {
       await card.save(drive.root, state, files);
+      forgetAac(drive);
       return { done: true, upToDate: true, summary };
     }
 
     const errors = [];
     let removed = 0;
+    // A song's other form goes, and what the record knew of it stays with the song
+    const dropOld = async (old, key) => {
+      try { await files.remove(old.path); card.noteRenamed(state, old.key, key); } catch (e) { errors.push(`Couldn’t remove the old copy of ${old.rel}: ${e.message}`); }
+    };
+    for (const old of plan.old) { if (job.cancelled || files.lost) break; await dropOld(old, old.to); }
     for (const d of plan.del) {
       if (job.cancelled || files.lost) break;
       try { await files.remove(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
@@ -389,7 +446,7 @@ async function run(opts, previewOnly) {
 
     let done = 0, copied = 0, lastSend = 0, current = null;
     const started = Date.now();
-    const total = summary.copyBytes;
+    let total = summary.copyBytes;
     let saved = Date.now();
     const tick = force => {
       const now = Date.now();
@@ -399,13 +456,17 @@ async function run(opts, previewOnly) {
       const speed = secs > 0.5 ? done / secs : 0;
       send('progress', { letter: job.letter, index: current.i + 1, count: plan.copy.length, file: current.c.rel, done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
     };
+    const conv = plan.copy.some(c => c.convert) ? aac.converter(plan.copy) : null;
+    job.convert = conv;
     const time = await copyAll({
+      convert: conv && { drop: c => conv.drop(c), ready: async c => { const out = await conv.ready(c); total += out.size - c.size; return out; } },
       files, root: drive.root, list: plan.copy, part: PART, job,
       tight: !drive.phone && drive.free - Math.max(needed, 0) < 4 * BATCH_BYTES,
       onFile: (c, i) => { current = { c, i }; tick(true); },
       onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
       onDone: async c => {
-        card.noteCopied(state, c.key, c, me);
+        if (c.old) await dropOld(c.old, c.key);
+        card.noteCopied(state, c.key, { size: c.size, mtimeMs: c.mtimeMs, src: c.original }, me);
         copied++;
         // Now and then, so a card pulled out midway still has a record of most of it
         if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }
@@ -415,10 +476,10 @@ async function run(opts, previewOnly) {
     // Says which side was slow, when there was enough to tell
     if (copied && done > 100 * 1024 * 1024 && files.sync) {
       const speed = `${fmt(done / (time.totalMs / 1000))}/s on average`;
-      summary.notes.unshift(time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
+      summary.notes.unshift(time.convertMs > time.totalMs / 2 ? `${speed}, mostly waiting for songs to be converted` : time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
     }
     if (opts.mirror && !files.lost) await removeEmptyDirs(job, files, dstRoot, plan.del.filter(d => !d.leftover), drive.phone || usb);
-    try { if (!files.lost) await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
+    try { if (!files.lost) { await card.save(drive.root, state, files); forgetAac(drive); } } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     if (files.sync) { try { await files.sync(drive.root); } catch (e) { errors.push(`Couldn’t finish writing the ${on}: ${e.message}`); } }
     send('progress', { letter: job.letter, index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
     return { done: true, app: files.inApp ? drive.app.name : null, copied, removed, errors, stopped: job.cancelled || files.lost, summary };
@@ -426,8 +487,20 @@ async function run(opts, previewOnly) {
     return { error: e.message };
   } finally {
     jobs.delete(job.letter); files.close();
+    if (job.convert) await job.convert.close().catch(() => { });
   }
 }
+
+// Whether FLACs go to a device as AAC: what was last chosen here, or else what its record says, so every computer agrees.
+async function aacOf(letter) {
+  const d = deviceOf(letter);
+  if (!d) return false;
+  const chosen = loadSettings().aac[aacKey(d)];
+  if (chosen !== undefined || jobs.has(letter)) return !!chosen;
+  let files = local;
+  try { files = await openFiles(d); return (await card.load(d.root, files)).aac; } catch { return false; } finally { files.close(); }
+}
+function forgetAac(drive) { const { [aacKey(drive)]: _, ...rest } = loadSettings().aac; saveSettings({ aac: rest }); }
 
 // A question. On Linux the window shows it in its own style (ui/app.js); on Windows it's a native box.
 // One at a time: a card and an iPhone syncing at once may both have something to ask.
@@ -587,7 +660,9 @@ else {
       settings: loadSettings(), accent: LINUX ? null : accent(), version: app.getVersion(), mica: HAS_MICA,
       desktop: LINUX ? await linux.desktop() : null,
     }));
-    ipcMain.handle('save-settings', (_e, s) => saveSettings(s));
+    ipcMain.handle('save-settings', (_e, { aac: _, ...s }) => saveSettings(s));      // the window's copy of aac may be old
+    ipcMain.handle('get-aac', (_e, letter) => aacOf(letter));
+    ipcMain.handle('set-aac', (_e, letter, on) => { const d = deviceOf(letter); if (d && !jobs.has(letter)) saveSettings({ aac: { ...loadSettings().aac, [aacKey(d)]: !!on } }); });
     ipcMain.handle('drives', async (_e, all) => { try { return await listDrives(all); } catch { return []; } });
     ipcMain.handle('pick-folder', async (_e, current) => {
       const r = await dialog.showOpenDialog(win, { title: 'Choose your music library', defaultPath: current || undefined, properties: ['openDirectory'] });
@@ -595,7 +670,7 @@ else {
     });
     ipcMain.handle('preview', (_e, opts) => run(opts, true));
     ipcMain.handle('sync', (_e, opts) => run(opts, false));
-    ipcMain.handle('cancel', (_e, letter) => { const job = jobs.get(letter); if (!job) return; job.cancelled = true; if (job.stream) job.stream.destroy(new Error('Stopped')); });
+    ipcMain.handle('cancel', (_e, letter) => { const job = jobs.get(letter); if (!job) return; job.cancelled = true; if (job.convert) job.convert.stop(); if (job.stream) job.stream.destroy(new Error('Stopped')); });
     ipcMain.handle('eject', async (_e, letter) => {
       if (jobs.has(letter) || ytmBusy) return false;
       if (LINUX) { const d = driveOf(letter); return d ? linux.eject(d) : false; }
@@ -643,5 +718,5 @@ else {
     createWindow();
     startDriveWatch();
   });
-  app.on('window-all-closed', () => { for (const job of jobs.values()) job.cancelled = true; android.end(); app.quit(); });
+  app.on('window-all-closed', () => { for (const job of jobs.values()) { job.cancelled = true; if (job.convert) job.convert.abandon(); } android.end(); app.quit(); });
 }

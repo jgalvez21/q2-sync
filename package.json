@@ -1,6 +1,6 @@
 {
   "name": "q2-sync",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Sync your music library to the Shanling Q2 SD card",
   "main": "main.js",
   "author": "jgalvez21",
@@ -25,6 +25,7 @@
       "card.js",
       "firmware.js",
       "copy.js",
+      "convert.js",
       "files.js",
       "iphone.js",
       "kind.js",
@@ -43,6 +44,16 @@
     ],
     "afterPack": "./build/afterPack.js",
     "win": {
+      "extraResources": [
+        {
+          "from": "ffmpeg/ffmpeg.exe",
+          "to": "ffmpeg.exe"
+        },
+        {
+          "from": "ffmpeg/COPYING.LGPLv2.1",
+          "to": "ffmpeg-LICENSE.txt"
+        }
+      ],
       "target": [
         {
           "target": "nsis",
@@ -74,6 +85,16 @@
       "artifactName": "Q2-Sync-${version}-portable.exe"
     },
     "linux": {
+      "extraResources": [
+        {
+          "from": "ffmpeg/ffmpeg",
+          "to": "ffmpeg"
+        },
+        {
+          "from": "ffmpeg/COPYING.LGPLv2.1",
+          "to": "ffmpeg-LICENSE.txt"
+        }
+      ],
       "target": [
         {
           "target": "deb",

@@ -81,6 +81,7 @@ async function refreshDrives(prefer) {
   }
   if (drives.some(d => d.letter === want)) sel.value = want;
   renderDevice();
+  refreshAac();
   refreshFw();
   if (!running()) await refreshYtm();
 }
@@ -132,6 +133,16 @@ function renderDeviceCard(d) {
   $('storageFill').classList.toggle('full', pct > 95);
   $('storageText').textContent = `${fmt(d.free)} free of ${fmt(d.size)}`;
   updateButtons();
+}
+
+// Whether this device gets its FLACs as AAC. It's written on the device, so it's read from there.
+async function refreshAac() {
+  const d = chosen(), usable = !!d && d.mounted;
+  $('aacRow').classList.toggle('hidden', !usable);
+  if (!usable || running()) return;
+  $('aacDesc').textContent = `Copies go to this ${place()} at 256 kbps, usually less than half the size. Your library stays as it is.${!d.phone && !isUsb(d) ? ' The Q2 plays FLAC, so it’s best left off here.' : ''}`;
+  const on = await window.q2.getAac(d.letter);
+  if (d.letter === $('driveSelect').value) $('aac').checked = on;
 }
 
 // The words and settings that depend on whether a card, a USB drive or a phone is chosen.
@@ -294,7 +305,7 @@ function updateButtons() {
   $('refreshBtn').disabled = on;
   $('stopBtn').classList.toggle('hidden', !on);
   $('previewBtn').classList.toggle('hidden', on);
-  for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives', 'phoneApp', 'kind']) $(id).disabled = on;
+  for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives', 'phoneApp', 'kind', 'aac']) $(id).disabled = on;
   $('ytmBtn').disabled = on || !hasDrive;
   $('ytmFixBtn').disabled = on || !hasDrive;
   $('ytmInstallBtn').disabled = on || !hasDrive;
@@ -367,7 +378,7 @@ async function go(previewOnly) {
 
   if (r.preview) {
     end(!s.copyCount && !s.deleteCount ? `Your ${on} is already up to date.`
-      : `Preview: ${plural(s.copyCount, 'file')} to copy (${fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details for conflicts.' : ''}`,
+      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details for conflicts.' : ''}`,
     { act: null, ...results });
     return;
   }
@@ -408,13 +419,14 @@ window.q2.on('progress', p => {
 window.q2.on('drives-changed', () => refreshDrives());
 
 $('phoneApp').addEventListener('change', () => { settings[chosen().android ? 'phoneStorage' : 'phoneApp'] = $('phoneApp').value; persist(); refreshDrives(); });
-$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); refreshFw(); });
+$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshAac(); refreshYtm(); refreshFw(); });
 $('kind').addEventListener('change', async () => {
   const d = chosen();
   settings.kinds = { ...settings.kinds, [d.id]: $('kind').value };
   await window.q2.setKind(d.letter, $('kind').value);
   await refreshDrives();
 });
+$('aac').addEventListener('change', () => { window.q2.setAac($('driveSelect').value, $('aac').checked); clearResults(); });
 $('refreshBtn').addEventListener('click', () => refreshDrives());
 $('allDrives').addEventListener('change', () => { persist(); refreshDrives(); });
 for (const id of ['musicOnly', 'mirror']) $(id).addEventListener('change', () => { persist(); clearResults(); });

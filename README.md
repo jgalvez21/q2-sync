@@ -16,6 +16,7 @@ USB drive, to a music app on an **iPhone** or to an **Android** phone.
 - One card, several computers: sync it from Windows and Ubuntu without one undoing the other (see below)
 - Safe copies (temporary `.q2part` file, renamed when complete), free-space check, FAT32 4 GB limit handling
 - Safe **Eject** button
+- Optional **FLAC to AAC** copies, chosen for each device, to fit more music and copy faster (see below)
 - **Q2 Pod firmware**: puts the latest update on the card, checked, ready to install on the Q2 (see below)
 - **YouTube Music Premium Audio** for [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic): prepares
   YouTube's player for the card so the Q2 can play 256 kbps AAC (see below)
@@ -39,6 +40,21 @@ names of your computers), so a computer with an older library doesn't undo anoth
 Answers are remembered on the card, per computer; **Options → Conflict answers → Reset** asks again.
 An empty or partly unreadable library (iCloud offline) never removes anything. Q2 Sync 1.1 doesn't
 know the record: use 1.2 or later on every computer.
+
+## FLAC to AAC
+
+**Options → Convert FLAC to AAC** (off unless you turn it on) is a choice for each device: a phone or USB drive can
+get your FLACs as AAC at 256 kbps in `.m4a`, usually less than half the size, while the Q2's card keeps the FLACs.
+
+- Your library is only read. Songs are converted in a temporary folder, a few at a time, and deleted once copied.
+- Tags and the front cover go along. Above 48 kHz it becomes 44.1 or 48 kHz, and more than two channels become two.
+- Turning it on or off replaces the copies already on the device, after asking, and removes each one only once its
+  replacement is there. The choice is kept on the device, so your other computers follow it.
+- Playlists and cue sheets that name a `.flac` are copied with the `.m4a`'s name.
+- A FLAC stays FLAC when the library has an `.m4a` with the same name next to it.
+- Every computer that syncs such a device needs Q2 Sync 1.6 or later; an older one stops and says so.
+
+`convert.js` runs a small FFmpeg that comes with Q2 Sync (`tools/ffmpeg.sh` builds it).
 
 ## USB drive
 

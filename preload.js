@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('q2', {
   fwNotes: () => ipcRenderer.invoke('fw-notes'),
   mount: letter => ipcRenderer.invoke('mount', letter),
   setKind: (letter, kind) => ipcRenderer.invoke('set-kind', letter, kind),
+  getAac: letter => ipcRenderer.invoke('get-aac', letter),
+  setAac: (letter, on) => ipcRenderer.invoke('set-aac', letter, on),
   forgetAnswers: letter => ipcRenderer.invoke('forget-answers', letter),
   windowButton: action => ipcRenderer.invoke('window-button', action),
   answer: n => ipcRenderer.send('answer', n),

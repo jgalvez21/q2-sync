@@ -65,6 +65,10 @@ jobs:
         shell: bash
         run: node test/iphone-app.js "dist/win-unpacked/Q2 Sync.exe" shots && node test/android-app.js "dist/win-unpacked/Q2 Sync.exe" shots
         timeout-minutes: 8
+      - name: Test the app converting FLAC to AAC
+        shell: bash
+        run: for d in Q wpd iphone; do node test/aac-app.js "dist/win-unpacked/Q2 Sync.exe" shots ${d/Q/Q:}; done
+        timeout-minutes: 12
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -110,6 +114,11 @@ jobs:
           xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
           xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots
           xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots wpd
+      - name: Test the app converting FLAC to AAC
+        timeout-minutes: 12
+        run: |
+          sudo mkdir -p /mnt/q2usb && sudo chown "$USER" /mnt/q2usb
+          for d in android wpd iphone /mnt/q2usb; do xvfb-run -a node test/aac-app.js dist/linux-unpacked/q2-sync shots $d; done
       - name: Test the app putting the Q2's firmware on a card
         timeout-minutes: 5
         run: |

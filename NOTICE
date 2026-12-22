@@ -9,3 +9,7 @@ own SD card; no YouTube code is in this repository or its releases.
 
 ytmusic/q2-ytmusic.zip is q2-ytmusic 1.2 (https://github.com/jgalvez21/q2-ytmusic, MIT) as released,
 with its own LICENSES.txt inside.
+
+ffmpeg/ffmpeg and ffmpeg/ffmpeg.exe are FFmpeg 8.1.4 (https://ffmpeg.org), unmodified and built by tools/ffmpeg.sh with
+only what converting FLAC to AAC needs. FFmpeg is licensed under the LGPL 2.1 or later (ffmpeg/COPYING.LGPLv2.1). Its
+source: https://github.com/FFmpeg/FFmpeg/tree/n8.1.4. Q2 Sync runs it as a separate program, which you can replace.
