@@ -8,7 +8,8 @@ n=/sys/kernel/config/nullb/q2
 mkdir "$n"
 for kv in size=2048 memory_backed=1 mbps=30 irqmode=2 completion_nsec=4000000 hw_queue_depth=1 submit_queues=1; do echo "${kv#*=}" > "$n/${kv%=*}"; done
 echo 1 > "$n/power"
-dev=/dev/$(ls /sys/block | grep nullb | head -1)
+# Newer kernels name the disk after its folder
+for d in /dev/q2 "/dev/nullb$(cat "$n/index")"; do [ -b "$d" ] && dev=$d && break; done
 mkfs.exfat -L Q2TEST "$dev" >/dev/null
 card=$(mktemp -d); mount -t exfat "$dev" "$card"
 trap 'umount "$card"; echo 0 > "$n/power"; rmdir "$n"' EXIT
