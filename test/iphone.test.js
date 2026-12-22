@@ -47,6 +47,8 @@ test('says what to do when it can’t be used yet', async t => {
   assert.deepEqual(await problem(), ['Unlock the iPhone to continue.', true]);
   f.options.locked = false; f.options.apps = f.options.apps.slice(1);
   assert.deepEqual(await problem(), ['One Player isn’t on this iPhone. Choose another app in Options.', false]);
+  f.options.apps = [{ CFBundleIdentifier: 'com.example.one', CFBundleDisplayName: 'One Player' }];
+  assert.deepEqual(await problem(), ['One Player is on this iPhone, but it doesn’t share its files over USB.', false]);
 });
 
 test('nothing connected, or no service: no iPhones, no errors', async t => {

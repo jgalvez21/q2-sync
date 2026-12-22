@@ -165,8 +165,8 @@ async function openSession(device) {
   };
 }
 
-// The apps that share their documents over USB: [{id, name}]
-async function sharingApps(session) {
+// The installed apps: [{id, name, shares}]. shares: its documents can be reached over USB.
+async function installedApps(session) {
   const wire = await session.service('com.apple.mobile.installation_proxy');
   const apps = [];
   try {
@@ -174,7 +174,7 @@ async function sharingApps(session) {
     for (;;) {
       if (r.Error) throw lockdownProblem(r.Error);
       for (const a of r.CurrentList || []) {
-        if (a.UIFileSharingEnabled) apps.push({ id: a.CFBundleIdentifier, name: a.CFBundleDisplayName || a.CFBundleName || a.CFBundleIdentifier });
+        apps.push({ id: a.CFBundleIdentifier, name: a.CFBundleDisplayName || a.CFBundleName || a.CFBundleIdentifier, shares: !!a.UIFileSharingEnabled });
       }
       if (r.Status === 'Complete') break;
       r = await answer(wire);
@@ -184,7 +184,8 @@ async function sharingApps(session) {
 }
 
 // The app to use: the one chosen before, or else One Player.
-const pickApp = (apps, chosen) => apps.find(a => a.id === chosen) || apps.find(a => /^one ?player\b/i.test(a.name)) || null;
+const isOnePlayer = a => /^one ?player\b/i.test(a.name);
+const pickApp = (apps, chosen) => apps.find(a => a.id === chosen) || apps.find(isOnePlayer) || null;
 
 // ------------------------------------------------------------ AFC
 const OP = { STATUS: 1, DATA: 2, READ_DIR: 3, REMOVE: 8, MKDIR: 9, INFO: 10, DEVICE: 11, OPEN: 13, OPENED: 14, READ: 15, WRITE: 16, CLOSE: 20, RENAME: 24, SET_TIME: 30 };
@@ -267,9 +268,10 @@ async function listDrives(chosenApp) {
     try {
       session = await openSession(device);
       d.label = String(await session.value(undefined, 'DeviceName') || 'iPhone');
-      d.apps = await sharingApps(session);
+      const installed = await installedApps(session);
+      d.apps = installed.filter(a => a.shares);
       d.app = pickApp(d.apps, chosenApp);
-      if (!d.app) throw problem(d.apps.length ? 'One Player isn’t on this iPhone. Choose another app in Options.' : 'Install One Player on this iPhone first.', 'NO_APP');
+      if (!d.app) throw problem((installed.some(isOnePlayer) ? 'One Player is on this iPhone, but it doesn’t share its files over USB.' : 'One Player isn’t on this iPhone.') + (d.apps.length ? ' Choose another app in Options.' : ''), 'NO_APP');
       const afc = await openDocuments(session, d.app.id);
       try { Object.assign(d, await afc.space()); } finally { afc.end(); }
       d.mounted = true;
