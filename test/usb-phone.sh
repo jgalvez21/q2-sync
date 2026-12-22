@@ -46,6 +46,8 @@ phone() {
     echo > $g/UDC || true; kill $p 2>/dev/null || true; wait $p || true; sleep .5
   done
 }
-set +e; phone & sleep 5; set -e
+set +e; phone & watch=$!; sleep 5; set -e
+# The next tests mustn't find this phone
+trap 'kill $watch; "$usbip" detach -p 0 || true; pkill umtprd || true; sleep 2; ls /sys/bus/usb/devices' EXIT
 lsusb; lsusb -t
 dbus-run-session node "$(dirname "$0")/usb-phone.js" || { tail -30 /tmp/umtprd.log; dmesg | tail -20; exit 1; }
