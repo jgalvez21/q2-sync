@@ -133,6 +133,7 @@
   height: 34px; border-radius: 17px; padding: 0 16px;
   background: var(--control); border: 1px solid var(--control-stroke); border-top-color: var(--edge);
 }
+.linux select { height: 34px; border-radius: 17px; padding-left: 16px; background-color: var(--control); border: 1px solid var(--control-stroke); border-top-color: var(--edge); }
 .linux .btn:hover { background: var(--control-hover); }
 .linux .btn.accent { color: #06293a; font-weight: 600; background: linear-gradient(#74d0f0, #4cbfe8); border-color: rgba(255, 255, 255, .25); border-top-color: rgba(255, 255, 255, .55); }
 .linux .btn.accent:hover { background: linear-gradient(#8bdaf5, #62caee); }

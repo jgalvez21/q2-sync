@@ -27,7 +27,7 @@ jobs:
       - name: Check
         shell: bash
         run: |
-          for f in main.js preload.js ui/app.js linux.js card.js ytmusic-core.js ytmusic-job.js; do node --check "$f"; done
+          for f in main.js preload.js ui/app.js linux.js card.js files.js iphone.js plist.js ytmusic-core.js ytmusic-job.js; do node --check "$f"; done
           v=$(node -p "require('./package.json').version")
           tag="${{ inputs.tag || github.ref_name }}"
           [ "$tag" = "v$v" ] || { echo "tag $tag but package.json says $v"; exit 1; }

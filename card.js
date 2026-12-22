@@ -7,12 +7,13 @@
 //   - only on the card: "Remove songs I deleted" removes it by itself only if this library had it
 //     before; one that came from elsewhere stays unless you say so
 //   - removed on another computer but still in this library: you're asked, once
+// An iPhone keeps the same record in the app's documents.
 // Without a record (a card from Q2 Sync 1.1, or a damaged one) nothing is guessed: times decide.
 'use strict';
-const fsp = require('fs').promises;
 const path = require('path');
+const local = require('./files');
 
-const FILE = path.join('.q2sync', 'state.json');
+const FILE = ['.q2sync', 'state.json'];
 const VERSION = 1;
 const HOUR = 3600000;
 
@@ -42,20 +43,20 @@ function sameTime(a, b) {
 const map = o => Object.assign(Object.create(null), o && typeof o === 'object' ? o : {});
 const empty = () => ({ v: VERSION, computers: map(), files: map(), removed: map() });
 
-async function load(root) {
+async function load(root, files = local) {
   let s;
-  try { s = JSON.parse(await fsp.readFile(path.join(root, FILE), 'utf8')); } catch { return empty(); }
+  try { s = JSON.parse(await files.readText(files.path.join(root, ...FILE))); } catch (e) { if (files.lost) throw e; return empty(); }
   if (!s || typeof s !== 'object') return empty();
   if (s.v > VERSION) throw new Error('This card was synced with a newer Q2 Sync. Update Q2 Sync on this computer first.');
   return { v: VERSION, computers: map(s.computers), files: map(s.files), removed: map(s.removed) };
 }
 
-async function save(root, state) {
-  const dst = path.join(root, FILE), tmp = dst + '.tmp';
-  await fsp.mkdir(path.dirname(dst), { recursive: true });
-  await fsp.writeFile(tmp, JSON.stringify(state), { flush: true });
-  await fsp.rm(dst, { force: true });
-  await fsp.rename(tmp, dst);
+async function save(root, state, files = local) {
+  const dst = files.path.join(root, ...FILE), tmp = dst + '.tmp';
+  await files.mkdir(files.path.dirname(dst));
+  await files.writeText(tmp, JSON.stringify(state));
+  await files.remove(dst);
+  await files.rename(tmp, dst);
 }
 
 // What to do with a song of this library. lib and card: {size, mtimeMs}; card is null when the song

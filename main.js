@@ -6,6 +6,8 @@ const { execFile } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
+const local = require('./files');
+const iphone = require('./iphone');
 const LINUX = process.platform === 'linux';
 const linux = LINUX ? require('./linux') : null;
 const HAS_MICA = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22000;
@@ -27,6 +29,8 @@ const defaults = () => ({
   source: LINUX ? linux.defaultLibrary(app.getPath('home'), app.getPath('music')) : path.join(app.getPath('home'), 'iCloudDrive', 'Music'),
   drive: '',
   subFolder: 'Music',
+  phoneFolder: 'Music',
+  phoneApp: '',
   musicOnly: true,
   mirror: false,
   allDrives: false,
@@ -63,10 +67,16 @@ function powershell(script) {
 // file system's id on Linux), root is where its files are (E:\ or /media/you/CARD).
 let known = [];
 async function listDrives(all) {
-  known = LINUX ? await linux.listDrives(all) : (await windowsDrives(all)).map(d => ({ ...d, root: d.letter + '\\', mounted: true }));
+  const [cards, phones] = await Promise.all([
+    (LINUX ? linux.listDrives(all) : windowsDrives(all).then(l => l.map(d => ({ ...d, root: d.letter + '\\', mounted: true })))).catch(() => []),
+    iphone.listDrives(loadSettings().phoneApp)]);
+  known = [...cards, ...phones];
   return known;
 }
-const driveOf = letter => known.find(d => d.letter === letter && d.mounted);
+const deviceOf = letter => known.find(d => d.letter === letter && d.mounted);
+const driveOf = letter => { const d = deviceOf(letter); return d && !d.phone ? d : undefined; };
+const openFiles = drive => (drive.phone ? iphone.open(drive) : local);
+const nameOf = drive => (drive.phone ? 'iPhone' : 'card');
 
 async function windowsDrives(all) {
   if (process.platform !== 'win32') return [];
@@ -94,32 +104,37 @@ function presentLetters() {
   for (let c = 68; c <= 90; c++) { const L = String.fromCharCode(c); try { if (fs.existsSync(L + ':\\')) s += L; } catch { } }
   return s;
 }
-function startDriveWatch() {
-  lastLetters = presentLetters();
-  setInterval(() => {
-    if (!win || busy) return;
-    const now = presentLetters();
-    if (now !== lastLetters) { lastLetters = now; win.webContents.send('drives-changed'); }
+async function startDriveWatch() {
+  const present = async () => presentLetters() + '|' + await iphone.signature();
+  lastLetters = await present();
+  let looking = false, ticks = 0;
+  setInterval(async () => {
+    if (!win || busy || looking) return;
+    looking = true;
+    try {
+      const now = await present();
+      // Nothing tells us when an iPhone is unlocked or trusts this computer, so ask it again now and then.
+      const again = known.some(d => d.waiting) && ++ticks % 3 === 0;
+      if (now !== lastLetters || again) { lastLetters = now; if (!busy) send('drives-changed'); }
+    } finally { looking = false; }
   }, 2000);
 }
 
 // ------------------------------------------------------------ scanning
-async function walk(root, onFile, onDir, onError) {
+async function walk(files, root, onFile, onDir, onError) {
   const stack = [root];
   while (stack.length) {
     if (cancelled) return;
     const dir = stack.pop();
     let entries;
-    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { if (onError) onError(dir); continue; }
+    try { entries = await files.list(dir); } catch (e) { if (files.lost) throw e; if (onError) onError(dir); continue; }
     for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) {
+      const full = files.path.join(dir, e.name);
+      if (e.dir) {
         if (e.name === 'System Volume Information' || e.name === '$RECYCLE.BIN' || e.name.startsWith('.')) continue;
         stack.push(full); if (onDir) onDir(full);
-      } else if (e.isFile()) {
-        let st; try { st = await fsp.stat(full); } catch { if (onError) onError(full); continue; }
-        await onFile(full, e.name, st);
-      }
+      } else if (e.failed) { if (onError) onError(full); }
+      else if (e.file) await onFile(full, e.name, e);
     }
   }
 }
@@ -132,16 +147,16 @@ function wanted(name, musicOnly) {
 }
 function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }
 
-// Compares the library with the card. copy: to copy; back: removed from the card on another computer
-// but still here; del: deleted from this library; foreign: on the card, but never in this library.
-async function buildPlan({ srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType, state, me }) {
+// Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; back:
+// removed from the card on another computer but still here; del: deleted from this library; foreign: on the card, but never in this library.
+async function buildPlan({ files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType, state, me }) {
   const plan = { copy: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, libraryFiles: 0 };
   const onCard = new Map();
-  const keyOf = full => card.cardKey(path.relative(cardRoot, full));
+  const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
 
-  if (fs.existsSync(dstRoot)) {
-    send('status', { text: 'Reading the card…' });
-    await walk(dstRoot, async (full, name, st) => {
+  if (await files.exists(dstRoot)) {
+    send('status', { text: `Reading the ${on}…` });
+    await walk(files, dstRoot, async (full, name, st) => {
       if (name.endsWith(PART)) { plan.del.push({ path: full, leftover: true }); return; }
       onCard.set(keyOf(full), { full, size: st.size, mtimeMs: st.mtimeMs, name });
     });
@@ -151,14 +166,14 @@ async function buildPlan({ srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType
   send('status', { text: 'Reading your library…' });
   const keep = new Set();
   let n = 0;
-  await walk(srcRoot, async (full, name, st) => {
+  await walk(local, srcRoot, async (full, name, st) => {
     if (++n % 250 === 0) send('status', { text: `Reading your library… ${n.toLocaleString()} files` });
     if (!wanted(name, musicOnly)) return;
     plan.libraryFiles++;
     const rel = path.relative(srcRoot, full);
-    const target = path.join(dstRoot, card.cardName(rel));
+    const target = files.path.join(dstRoot, ...card.cardName(rel).split(path.sep));
     const key = keyOf(target);
-    if (keep.has(key)) { plan.skipped.push(`${rel} — the card can’t tell its name from another file’s`); return; }
+    if (keep.has(key)) { plan.skipped.push(`${rel} — the ${on} can’t tell its name from another file’s`); return; }
     keep.add(key);
     if (fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); return; }
     const existing = onCard.get(key);
@@ -167,22 +182,22 @@ async function buildPlan({ srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType
       case 'same': plan.same++; plan.seen.push({ key, card: existing }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
-      case 'left-off': plan.notes.push(`${rel} — left off the card, as you chose`); break;
-      case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the card has a newer one from another computer: kept`); break;
+      case 'left-off': plan.notes.push(`${rel} — left off the ${on}, as you chose`); break;
+      case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one from another computer: kept`); break;
     }
   }, null, () => plan.unread++);
   if (cancelled) return null;
 
   // Files that can't be read now (iCloud or a network folder that's offline) aren't deleted ones.
   if (mirror && (plan.unread || !plan.libraryFiles)) {
-    plan.skipped.push('Nothing was removed from the card: part of your library couldn’t be read, or it’s empty');
+    plan.skipped.push(`Nothing was removed from the ${on}: part of your library couldn’t be read, or it’s empty`);
   } else if (mirror) {
-    const downloads = path.relative(cardRoot, dstRoot) === '' ? path.join(dstRoot, 'YouTube Music') + path.sep : null;
+    const downloads = files === local && path.relative(cardRoot, dstRoot) === '' ? path.join(dstRoot, 'YouTube Music') + path.sep : null;
     for (const [key, f] of onCard) {
       if (keep.has(key)) continue;
       if (downloads && f.full.startsWith(downloads)) continue;   // songs downloaded on the Q2
-      if (musicOnly && !isMusic(f.name)) continue;   // leave non-music things on the card alone
-      const extra = { key, path: f.full, rel: path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs };
+      if ((musicOnly || files !== local) && !isMusic(f.name)) continue;   // leave non-music things alone, above all the iPhone app's own
+      const extra = { key, path: f.full, rel: files.path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs };
       const kind = card.decideExtra(state, key, me);
       if (kind === 'mine') plan.del.push(extra);
       else if (kind === 'foreign') plan.foreign.push(extra);
@@ -191,7 +206,7 @@ async function buildPlan({ srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType
   return plan;
 }
 
-function summarize(plan) {
+function summarize(plan, on) {
   const realDel = plan.del.filter(d => !d.leftover);
   return {
     libraryFiles: plan.libraryFiles, same: plan.same,
@@ -200,8 +215,8 @@ function summarize(plan) {
     skipped: plan.skipped,
     notes: [
       ...plan.notes,
-      ...plan.back.map(f => `${f.rel} — removed from the card on another computer, still in this library`),
-      ...plan.foreign.map(f => `${f.rel} — on the card, but not from this library`),
+      ...plan.back.map(f => `${f.rel} — removed from the ${on} on another computer, still in this library`),
+      ...plan.foreign.map(f => `${f.rel} — on the ${on}, but not from this library`),
     ].slice(0, 500),
     copyList: plan.copy.slice(0, 500).map(c => c.rel),
     deleteList: realDel.slice(0, 500).map(d => d.rel),
@@ -212,12 +227,12 @@ const songs = n => `${n.toLocaleString()} song file${n === 1 ? '' : 's'}`;
 const listed = list => list.slice(0, 3).map(f => f.rel).join('\n') + (list.length > 3 ? `\n…and ${(list.length - 3).toLocaleString()} more` : '');
 
 // Asks what the record can't settle, and turns the answers into copies and removals. False: cancelled.
-async function settle(plan, state, me) {
+async function settle(plan, state, me, on) {
   if (plan.back.length) {
     const who = card.names(state, plan.back.map(f => state.removed[f.key].by), me).join(' and ') || 'another computer';
     const r = await ask({
       type: 'question', buttons: ['Leave them off', 'Put them back', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
-      message: `Put ${songs(plan.back.length)} back on the card?`,
+      message: `Put ${songs(plan.back.length)} back on the ${on}?`,
       detail: `Removed on ${who}, but still in this library:\n${listed(plan.back)}`,
     });
     if (r.response === 2) return false;
@@ -231,7 +246,7 @@ async function settle(plan, state, me) {
     const others = card.names(state, mine.flatMap(d => Object.keys((state.files[d.key] || {}).in || {})), me);
     const r = await ask({
       type: 'question', buttons: ['Remove them', 'Keep them', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
-      message: `Remove ${songs(mine.length)} from the card?`,
+      message: `Remove ${songs(mine.length)} from the ${on}?`,
       detail: `No longer in your library:\n${listed(mine)}` + (others.length ? `\n\nSome were also in the library of ${others.join(' and ')} when it last synced.` : ''),
     });
     if (r.response === 2) return false;
@@ -254,34 +269,23 @@ async function settle(plan, state, me) {
 }
 
 // ------------------------------------------------------------ copying
-function copyWithProgress(src, dst, onBytes) {
-  return new Promise((resolve, reject) => {
-    const r = fs.createReadStream(src, { highWaterMark: 1 << 20 });
-    const w = fs.createWriteStream(dst, { flush: LINUX });   // Linux would keep it in memory and show the copy done too soon
-    activeStream = r;
-    const fail = e => { r.destroy(); w.destroy(); reject(e); };
-    r.on('data', c => onBytes(c.length));
-    r.on('error', fail);
-    w.on('error', fail);
-    w.on('finish', resolve);
-    r.pipe(w);
-  });
-}
-
-function resolveTarget(root, subFolder) {
-  return path.join(root, card.cardFolder(subFolder));
-}
-
-async function removeEmptyDirs(root) {
+async function removeEmptyDirs(files, root, removed) {
   const dirs = [];
-  await walk(root, async () => { }, d => dirs.push(d));
+  if (files === local) await walk(files, root, async () => { }, d => dirs.push(d));
+  else {
+    // On the iPhone only the folders the removed songs leave empty: the app may have empty ones of its own.
+    const seen = new Set();
+    for (const r of removed) for (let d = files.path.dirname(r.path); d.length > root.length; d = files.path.dirname(d)) seen.add(d);
+    dirs.push(...seen);
+  }
   dirs.sort((a, b) => b.length - a.length);
-  for (const d of dirs) { try { if ((await fsp.readdir(d)).length === 0) await fsp.rmdir(d); } catch { } }
+  for (const d of dirs) { try { if ((await files.list(d)).length === 0) await files.removeDir(d); } catch { } }
 }
 
 async function run(opts, previewOnly) {
   if (busy) return { error: 'Already running.' };
   busy = true; cancelled = false;
+  let files = local;
   try {
     const src = String(opts.source || '').trim();
     if (!src || !fs.existsSync(src) || !fs.statSync(src).isDirectory()) return { error: `Music folder not found:\n${src}` };
@@ -289,41 +293,48 @@ async function run(opts, previewOnly) {
 
     const drives = await listDrives(opts.allDrives);
     const drive = drives.find(d => d.letter === opts.drive && d.mounted);
-    if (!drive) return { error: 'The SD card isn’t connected. Insert it (or plug in the Q2) and try again.' };
+    if (!drive) {
+      const phone = drives.find(d => d.letter === opts.drive && d.phone);
+      if (phone || /^iphone:/.test(opts.drive)) return { error: (phone && phone.problem) || 'The iPhone isn’t connected. Plug it in and try again.' };
+      return { error: 'The SD card isn’t connected. Insert it (or plug in the Q2) and try again.' };
+    }
+    const on = nameOf(drive);
     if (drive.readOnly && !previewOnly) return { error: 'The card is read-only. Check the lock switch on its adapter, or the card for errors.' };
-    const dstRoot = resolveTarget(drive.root, opts.subFolder);
+    const folder = card.cardFolder(opts.subFolder);
+    const dstRoot = drive.phone ? iphone.join(drive.root, folder) : path.join(drive.root, folder);
 
     const withSep = p => (p.endsWith(path.sep) ? p : p + path.sep);
     const a = withSep(srcRoot.toLowerCase()), b = withSep(dstRoot.toLowerCase());
-    if (a.startsWith(b) || b.startsWith(a)) return { error: 'The music folder and the card folder overlap.' };
+    if (!drive.phone && (a.startsWith(b) || b.startsWith(a))) return { error: 'The music folder and the card folder overlap.' };
 
-    saveSettings({ source: opts.source, drive: opts.drive, subFolder: opts.subFolder, musicOnly: opts.musicOnly, mirror: opts.mirror, allDrives: opts.allDrives });
+    saveSettings({ source: opts.source, drive: opts.drive, [drive.phone ? 'phoneFolder' : 'subFolder']: opts.subFolder, musicOnly: opts.musicOnly, mirror: opts.mirror, allDrives: opts.allDrives });
 
     const { id: me, name } = computer();
-    const state = await card.load(drive.root);
-    const plan = await buildPlan({ srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
+    files = await openFiles(drive);
+    const state = await card.load(drive.root, files);
+    const plan = await buildPlan({ files, on, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
     if (!plan) return { cancelled: true };
-    if (previewOnly) return { preview: true, summary: summarize(plan) };
-    if (!await settle(plan, state, me)) return { cancelled: true };
-    const summary = summarize(plan);
+    if (previewOnly) return { preview: true, summary: summarize(plan, on) };
+    if (!await settle(plan, state, me, on)) return { cancelled: true };
+    const summary = summarize(plan, on);
 
     const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size');
     if (needed > drive.free - 50 * 1024 * 1024 && plan.copy.length) {
-      return { error: `Not enough space on the card. You need about ${fmt(needed)} but only ${fmt(drive.free)} is free.`, summary };
+      return { error: `Not enough space on the ${on}. You need about ${fmt(needed)} but only ${fmt(drive.free)} is free.`, summary };
     }
 
     state.computers[me] = { name, last: new Date().toISOString() };
     for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me);
     if (!plan.copy.length && !plan.del.length) {
-      await card.save(drive.root, state);
+      await card.save(drive.root, state, files);
       return { done: true, upToDate: true, summary };
     }
 
     const errors = [];
     let removed = 0;
     for (const d of plan.del) {
-      if (cancelled) break;
-      try { await fsp.unlink(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
+      if (cancelled || files.lost) break;
+      try { await files.remove(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
     }
 
     let done = 0, copied = 0, lastSend = 0;
@@ -331,7 +342,7 @@ async function run(opts, previewOnly) {
     const total = summary.copyBytes;
     let saved = Date.now();
     for (let i = 0; i < plan.copy.length; i++) {
-      if (cancelled) break;
+      if (cancelled || files.lost) break;
       const c = plan.copy[i];
       const tmp = c.dst + PART;
       const tick = force => {
@@ -344,29 +355,32 @@ async function run(opts, previewOnly) {
       };
       tick(true);
       try {
-        await fsp.mkdir(path.dirname(c.dst), { recursive: true });
-        await copyWithProgress(c.src, tmp, n => { done += n; tick(false); });
-        await fsp.rm(c.dst, { force: true });
-        await fsp.rename(tmp, c.dst);
-        try { await fsp.utimes(c.dst, new Date(), c.mtime); } catch { }
+        await files.mkdir(files.path.dirname(c.dst));
+        const copy = files.copyIn(c.src, tmp, n => { done += n; tick(false); });
+        activeStream = copy.stream;
+        await copy.done;
+        await files.remove(c.dst);
+        await files.rename(tmp, c.dst);
+        try { await files.setTime(c.dst, c.mtime); } catch { }
         card.noteCopied(state, c.key, c, me);
         copied++;
         // Now and then, so a card pulled out midway still has a record of most of it
-        if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state); }
+        if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }
       } catch (e) {
-        try { await fsp.rm(tmp, { force: true }); } catch { }
+        try { await files.remove(tmp); } catch { }
         if (!cancelled) errors.push(`${c.rel}: ${e.message}`);
+        if (files.lost) break;   // unplugged: the rest would fail the same way
       }
     }
     activeStream = null;
-    if (opts.mirror) await removeEmptyDirs(dstRoot);
-    try { await card.save(drive.root, state); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
+    if (opts.mirror && !files.lost) await removeEmptyDirs(files, dstRoot, plan.del.filter(d => !d.leftover));
+    try { await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     send('progress', { index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
-    return { done: true, copied, removed, errors, stopped: cancelled, summary };
+    return { done: true, copied, removed, errors, stopped: cancelled || files.lost, summary };
   } catch (e) {
     return { error: e.message };
   } finally {
-    busy = false; activeStream = null;
+    busy = false; activeStream = null; files.close();
   }
 }
 
@@ -513,14 +527,16 @@ else {
       try { await linux.mount(d); return {}; } catch (e) { return { error: e.message }; }
     });
     ipcMain.handle('forget-answers', async (_e, letter) => {
-      const d = driveOf(letter);
-      if (!d || busy) return { error: 'No card to change right now.' };
+      const d = deviceOf(letter);
+      if (!d || busy) return { error: 'No card or iPhone to change right now.' };
+      let files = local;
       try {
-        const state = await card.load(d.root);
+        files = await openFiles(d);
+        const state = await card.load(d.root, files);
         const count = card.forgetAnswers(state, computer().id);
-        if (count) await card.save(d.root, state);
+        if (count) await card.save(d.root, state, files);
         return { count };
-      } catch (e) { return { error: e.message }; }
+      } catch (e) { return { error: e.message }; } finally { files.close(); }
     });
     ipcMain.handle('window-button', (_e, action) => {
       if (action === 'close') win.close();

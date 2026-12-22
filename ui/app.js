@@ -4,7 +4,9 @@ let drives = [];
 let running = false;
 const LINUX = document.documentElement.classList.contains('linux');
 const chosen = () => drives.find(d => d.letter === $('driveSelect').value);
-const cardLabel = d => (LINUX ? d.label || 'SD card' : d.letter);
+const isPhone = () => !!(chosen() && chosen().phone);
+const place = () => (isPhone() ? 'iPhone' : 'card');
+const cardLabel = d => (LINUX || d.phone ? d.label || 'SD card' : d.letter);
 
 const fmt = b => {
   if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(1) + ' GB';
@@ -30,7 +32,13 @@ function options() {
     allDrives: $('allDrives').checked,
   };
 }
-function persist() { settings = { ...settings, ...options() }; window.q2.saveSettings(settings); }
+// The iPhone has a folder of its own. shownFor: the device whose folder is in the box.
+let shownFor = false;
+function persist() {
+  const { subFolder, ...rest } = options();
+  settings = { ...settings, ...rest, [shownFor ? 'phoneFolder' : 'subFolder']: subFolder };
+  window.q2.saveSettings(settings);
+}
 
 function setStatus(t) { $('status').textContent = t; }
 
@@ -52,7 +60,7 @@ async function refreshDrives(prefer) {
   for (const d of drives) {
     const o = document.createElement('option');
     o.value = d.letter;
-    o.textContent = LINUX ? cardLabel(d) : `${d.letter}  ${d.label || (d.removable ? 'Removable disk' : 'Local disk')}`;
+    o.textContent = LINUX || d.phone ? cardLabel(d) : `${d.letter}  ${d.label || (d.removable ? 'Removable disk' : 'Local disk')}`;
     sel.appendChild(o);
   }
   if (drives.some(d => d.letter === want)) sel.value = want;
@@ -62,6 +70,7 @@ async function refreshDrives(prefer) {
 
 function renderDevice() {
   const d = chosen();
+  renderPlace(d);
   if (LINUX) renderLinux(d);
   const card = $('deviceCard');
   card.classList.toggle('empty', !d);
@@ -69,7 +78,15 @@ function renderDevice() {
   $('ejectBtn').disabled = !d || running;
   if (!d) {
     $('deviceTitle').textContent = 'Insert your Q2’s SD card';
-    $('deviceSub').textContent = 'Use a card reader, or plug in the Q2 in USB storage mode.';
+    $('deviceSub').textContent = 'Use a card reader, or plug in the Q2 in USB storage mode. An iPhone with One Player works too.';
+    $('storageFill').style.width = '0';
+    $('storageText').innerHTML = '&nbsp;';
+    updateButtons();
+    return;
+  }
+  if (d.phone && !d.mounted) {
+    $('deviceTitle').textContent = d.label;
+    $('deviceSub').textContent = d.problem;
     $('storageFill').style.width = '0';
     $('storageText').innerHTML = '&nbsp;';
     updateButtons();
@@ -87,11 +104,29 @@ function renderDevice() {
   const used = d.size - d.free;
   const pct = d.size ? (used / d.size) * 100 : 0;
   $('deviceTitle').textContent = d.label || 'SD card';
-  $('deviceSub').textContent = `${LINUX ? d.root : d.letter} · ${d.fs}${d.fs === 'FAT32' ? ' · files over 4 GB will be skipped' : ''}${d.readOnly ? ' · read-only' : ''}`;
+  $('deviceSub').textContent = d.phone ? `Music goes to ${d.app.name}` : `${LINUX ? d.root : d.letter} · ${d.fs}${d.fs === 'FAT32' ? ' · files over 4 GB will be skipped' : ''}${d.readOnly ? ' · read-only' : ''}`;
   $('storageFill').style.width = pct.toFixed(1) + '%';
   $('storageFill').classList.toggle('full', pct > 95);
   $('storageText').textContent = `${fmt(d.free)} free of ${fmt(d.size)}`;
   updateButtons();
+}
+
+// The words and settings that depend on whether a card or an iPhone is chosen.
+function renderPlace(d) {
+  const phone = !!(d && d.phone);
+  document.body.classList.toggle('phone', phone);
+  $('deviceEyebrow').textContent = phone ? 'iPhone' : 'SD card';
+  $('statSameLabel').textContent = `already on ${place()}`;
+  $('folderLabel').textContent = phone ? 'Folder on the iPhone' : 'Folder on the card';
+  $('folderDesc').textContent = phone ? 'Inside the app’s files. Leave empty to use no folder.' : 'Leave empty to use the whole card.';
+  $('subFolder').placeholder = phone ? 'No folder' : 'Card root';
+  $('mirrorDesc').textContent = `Removes them from the ${place()} too. Songs from another computer stay unless you say so.`;
+  $('forgetDesc').textContent = `Songs you chose to keep or leave off this ${place()}. Reset to be asked again.`;
+  if (shownFor !== phone) { shownFor = phone; $('subFolder').value = settings[phone ? 'phoneFolder' : 'subFolder'] || ''; }
+  $('phoneAppRow').classList.toggle('hidden', !phone || !d.apps.length);
+  if (!phone) return;
+  $('phoneApp').replaceChildren(...d.apps.map(a => new Option(a.name, a.id)));
+  $('phoneApp').value = d.app ? d.app.id : '';
 }
 
 // ---------------------------------------------------------------- YouTube Music (q2-ytmusic)
@@ -105,7 +140,7 @@ const ago = iso => {
 let ytm = { present: false };
 async function refreshYtm() {
   const d = chosen();
-  const usable = !!d && d.mounted;
+  const usable = !!d && d.mounted && !d.phone;
   ytm = usable ? await window.q2.ytmStatus(d.letter) : { present: false };
   $('ytmCard').classList.toggle('hidden', !usable && !LINUX);
   for (const id of ['ytmAutoRow', 'ytmBtn']) $(id).classList.toggle('hidden', !ytm.present);
@@ -171,12 +206,12 @@ function updateButtons() {
   $('refreshBtn').disabled = running;
   $('stopBtn').classList.toggle('hidden', !running);
   $('previewBtn').classList.toggle('hidden', running);
-  for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives']) $(id).disabled = running;
+  for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives', 'phoneApp']) $(id).disabled = running;
   $('ytmBtn').disabled = running || !hasDrive;
   $('ytmFixBtn').disabled = running || !hasDrive;
   $('ytmInstallBtn').disabled = running || !hasDrive;
   $('forgetBtn').disabled = running || !hasDrive;
-  if (LINUX) { $('toolEject').disabled = running || !hasDrive; $('sideRefresh').disabled = running; }
+  if (LINUX) { $('toolEject').disabled = running || !hasDrive || isPhone(); $('sideRefresh').disabled = running; }
 }
 
 // ---------------------------------------------------------------- results
@@ -221,7 +256,7 @@ function setRunning(on, title) {
 async function go(previewOnly) {
   persist();
   setRunning(true, previewOnly ? 'Checking what’s changed' : 'Syncing');
-  setStatus(previewOnly ? 'Comparing your library with the card…' : 'Getting ready…');
+  setStatus(previewOnly ? `Comparing your library with the ${place()}…` : 'Getting ready…');
   const r = await (previewOnly ? window.q2.preview(options()) : window.q2.sync(options()));
   setRunning(false);
 
@@ -232,6 +267,7 @@ async function go(previewOnly) {
     if (r.summary) showSummary(r.summary);
     return;
   }
+  const on = place();
   if (r.cancelled) {
     $('activity').classList.add('hidden');
     setStatus('Cancelled. Nothing else was changed.');
@@ -242,7 +278,7 @@ async function go(previewOnly) {
   if (r.preview) {
     $('activity').classList.add('hidden');
     const s = r.summary;
-    if (!s.copyCount && !s.deleteCount) setStatus('Your card is already up to date.');
+    if (!s.copyCount && !s.deleteCount) setStatus(`Your ${on} is already up to date.`);
     else setStatus(`Preview: ${plural(s.copyCount, 'file')} to copy (${fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details for conflicts.' : ''}`);
     return;
   }
@@ -250,10 +286,10 @@ async function go(previewOnly) {
   $('progressFill').style.width = '100%';
   if (r.upToDate) {
     $('actTitle').textContent = 'Up to date';
-    $('actFile').textContent = 'Everything in your library is already on the card.';
+    $('actFile').textContent = `Everything in your library is already on the ${on}.`;
     $('actMeta').textContent = '';
-    setStatus('Your card is already up to date.');
-    toast('Your card is already up to date.');
+    setStatus(`Your ${on} is already up to date.`);
+    toast(`Your ${on} is already up to date.`);
   } else {
     const parts = [];
     if (r.copied) parts.push(`copied ${plural(r.copied, 'file')}`);
@@ -265,7 +301,7 @@ async function go(previewOnly) {
     $('actTitle').textContent = r.stopped ? 'Stopped' : 'Done';
     $('actFile').textContent = msg;
     $('actMeta').textContent = '';
-    setStatus('Eject the card before unplugging it, then rescan the library on your Q2.');
+    setStatus(isPhone() ? 'You can unplug the iPhone now.' : 'Eject the card before unplugging it, then rescan the library on your Q2.');
     toast(msg + '.', r.errors && r.errors.length > 0);
   }
   await refreshDrives();
@@ -288,6 +324,7 @@ window.q2.on('progress', p => {
 });
 window.q2.on('drives-changed', () => { if (!running) refreshDrives(); });
 
+$('phoneApp').addEventListener('change', () => { settings.phoneApp = $('phoneApp').value; persist(); refreshDrives(); });
 $('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); $('stats').classList.add('hidden'); });
 $('refreshBtn').addEventListener('click', () => refreshDrives());
 $('allDrives').addEventListener('change', () => { persist(); refreshDrives(); });
@@ -326,7 +363,7 @@ $('ytmAuto').addEventListener('change', () => { settings.ytmAuto = $('ytmAuto').
 $('forgetBtn').addEventListener('click', async () => {
   const r = await window.q2.forgetAnswers($('driveSelect').value);
   if (r.error) toast(r.error, true);
-  else toast(r.count ? `You’ll be asked again about ${plural(r.count, 'song')} on the next sync.` : 'There are no answers to reset on this card.');
+  else toast(r.count ? `You’ll be asked again about ${plural(r.count, 'song')} on the next sync.` : `There are no answers to reset on this ${place()}.`);
 });
 $('previewBtn').addEventListener('click', () => go(true));
 $('syncBtn').addEventListener('click', () => go(false));
@@ -334,7 +371,7 @@ $('stopBtn').addEventListener('click', () => { window.q2.cancel(); setStatus('St
 
 async function ejectOrMount() {
   const d = chosen();
-  if (!d) return;
+  if (!d || d.phone) return;
   $('ejectBtn').disabled = $('toolEject').disabled = true;
   const name = cardLabel(d);
   if (!d.mounted) {
@@ -356,8 +393,8 @@ $('ejectBtn').addEventListener('click', ejectOrMount);
 // ---------------------------------------------------------------- Linux window
 function renderLinux(d) {
   const sub = $('subFolder').value.trim();
-  $('pathText').textContent = d ? [cardLabel(d), ...sub.split(/[\\/]+/).filter(Boolean)].join('  ›  ') : 'No card';
-  $('menuCard').disabled = !d || !d.mounted;
+  $('pathText').textContent = d ? [cardLabel(d), ...(d.app ? [d.app.name] : []), ...sub.split(/[\\/]+/).filter(Boolean)].join('  ›  ') : 'No card';
+  $('menuCard').disabled = !d || !d.mounted || d.phone;
   const list = $('cardList');
   list.innerHTML = '';
   for (const c of drives) {
@@ -366,8 +403,8 @@ function renderLinux(d) {
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(c === d));
     b.disabled = running;
-    b.append(document.querySelector('.pathbar svg').cloneNode(true), cardLabel(c));
-    b.title = c.root || 'Not mounted';
+    b.append(document.querySelector(c.phone ? '#phoneIcon' : '.pathbar svg').cloneNode(true), cardLabel(c));
+    b.title = c.phone ? c.problem || c.app.name : c.root || 'Not mounted';
     b.addEventListener('click', () => { $('driveSelect').value = c.letter; $('driveSelect').dispatchEvent(new Event('change')); });
     list.appendChild(b);
   }

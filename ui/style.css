@@ -90,6 +90,9 @@ html:not(.linux) .linux-only { display: none; }
   color: var(--accent);
 }
 .device-glyph svg { width: 44px; height: 44px; stroke-width: 2; }
+body:not(.phone) .device-glyph #phoneIcon, body.phone .device-glyph svg:not(#phoneIcon) { display: none; }
+.device-glyph #phoneIcon { stroke-width: 1; }
+body.phone #ejectBtn { display: none; }
 .sd-label { fill: color-mix(in srgb, var(--accent) 35%, transparent); stroke: none; }
 .device.empty .device-glyph { background: var(--control); color: var(--text-2); animation: pulse 2.4s ease-in-out infinite; }
 .device.empty .sd-label { fill: var(--track); }
@@ -114,6 +117,7 @@ html:not(.linux) .linux-only { display: none; }
 /* Settings ------------------------------------------------------- */
 .settings { padding: 0; }
 .setting { display: flex; align-items: center; gap: 16px; padding: 13px 20px; min-height: 62px; }
+.setting select { width: 200px; flex: none; }
 .setting + .setting { border-top: 1px solid var(--stroke); }
 
 /* Controls ------------------------------------------------------- */
