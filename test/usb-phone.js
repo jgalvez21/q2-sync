@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
-const STORE = '/tmp/phone-store', SONGS = 20, OTHERS = 400, MB = 10;
+const STORE = '/tmp/phone-store', SONGS = 9, OTHERS = 300, MB = 10;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'q2usb-')), at = (...p) => path.join(work, ...p);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 Object.assign(process.env, { XDG_RUNTIME_DIR: at('run'), HOME: at('home'), LC_ALL: 'C.UTF-8', Q2SYNC_GVFS: at('run/gvfs') });

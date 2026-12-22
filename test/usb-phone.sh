@@ -33,9 +33,19 @@ mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/ffs.mtp
 echo 1a2b3c4d > strings/0x409/serialnumber; echo OnePlus > strings/0x409/manufacturer; echo GM1911 > strings/0x409/product; echo mtp > configs/c.1/strings/0x409/configuration
 ln -s functions/ffs.mtp configs/c.1/; cd - >/dev/null
 mount -t functionfs mtp /dev/ffs-umtp
-umtprd > /tmp/umtprd.log 2>&1 & sleep 2
-echo usbip-vudc.0 > $g/UDC
-"$usbipd" --device -D; sleep 1
-"$usbip" attach -r 127.0.0.1 -d usbip-vudc.0; sleep 3
+"$usbipd" --device -D
+# GNOME resets the phone's USB when it lets go of it. Android starts its MTP again; this program has to be started again.
+phone() {
+  while true; do
+    umtprd > /tmp/umtprd.log 2>&1 & local p=$!
+    sleep 1; echo usbip-vudc.0 > $g/UDC; sleep .5
+    "$usbip" attach -r 127.0.0.1 -d usbip-vudc.0
+    while kill -0 $p 2>/dev/null && ! grep -q "Read Error" /tmp/umtprd.log; do sleep .3; done
+    echo "The phone's USB was reset: $(date +%T)"
+    "$usbip" detach -p 0 || true; "$usbip" detach -p 00 2>/dev/null || true
+    echo > $g/UDC || true; kill $p 2>/dev/null || true; wait $p || true; sleep .5
+  done
+}
+set +e; phone & sleep 5; set -e
 lsusb; lsusb -t
 dbus-run-session node "$(dirname "$0")/usb-phone.js" || { tail -30 /tmp/umtprd.log; dmesg | tail -20; exit 1; }

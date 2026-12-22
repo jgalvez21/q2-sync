@@ -39,7 +39,7 @@ function onUsb(dir = '/sys/bus/usb/devices') {
     .map(d => ({ serial: read(d, 'serial'), name: read(d, 'product') || 'Android phone' })).filter(p => p.serial);
 }
 // direct: those Q2 Sync took from GNOME for a sync (openDirect), as they were
-const direct = new Map();
+const direct = new Map(), refused = new Set();
 const mounts = () => {
   let names = [];
   try { names = fs.readdirSync(mountDir()).filter(n => n.startsWith('mtp:host=')); } catch { }
@@ -78,8 +78,9 @@ async function listLinux(chosen) {
 // Straight to the phone's USB with mtp.py, several times faster. GNOME can't use the phone meanwhile, and gets it back
 // afterwards. If anything prevents it, through GNOME as before.
 async function openLinux(drive) {
-  if (!drive.serial && !process.env.Q2SYNC_MTP) return openGnome(drive);
-  const name = posix.basename(drive.dir), file = path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked');
+  const name = posix.basename(drive.dir);
+  if ((!drive.serial && !process.env.Q2SYNC_MTP) || refused.has(name)) return openGnome(drive);
+  const file = path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked');
   direct.set(name, { ...drive });
   const address = process.env.Q2SYNC_MTP ? '' : `mtp://${encodeURIComponent(decodeURIComponent(name.slice(9)))}/`;
   const w = helper(spawn('python3', [file, drive.serial || 'test', address]));
@@ -93,6 +94,7 @@ async function openLinux(drive) {
     const { close } = files;
     return Object.assign(files, { direct: true, close() { close(); back(); } });
   } catch (e) {
+    refused.add(name);        // not tried again until Q2 Sync restarts
     w.end();
     await back();
     for (let i = 0; i < 40 && !fs.existsSync(drive.dir); i++) await new Promise(r => setTimeout(r, 500));
