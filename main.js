@@ -1,3 +1,6 @@
+// Ubuntu mounts FAT32 so that closing each file takes 0.1 s, on one of these threads. With the usual 4,
+// small files (covers, lyrics) wait for them; with 16 they copy about 4 times faster.
+if (process.platform === 'linux') process.env.UV_THREADPOOL_SIZE = '16';
 const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
