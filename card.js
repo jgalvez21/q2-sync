@@ -1,0 +1,130 @@
+// One card, several computers (Windows and Linux, or two of either). Each sync leaves a record on the
+// card, .q2sync/state.json: what every song was when it was copied, which computers have it in
+// their library, and which songs were removed. With it a computer with an older library doesn't undo
+// what another one did. The rules, for a song here (lib) and on the card:
+//   - changed on one computer only: that change goes to the card
+//   - changed on both, or this library is behind: the newest stays
+//   - only on the card: "Remove songs I deleted" removes it by itself only if this library had it
+//     before; one that came from elsewhere stays unless you say so
+//   - removed on another computer but still in this library: you're asked, once
+// Without a record (a card from Q2 Sync 1.1, or a damaged one) nothing is guessed: times decide.
+'use strict';
+const fsp = require('fs').promises;
+const path = require('path');
+
+const FILE = path.join('.q2sync', 'state.json');
+const VERSION = 1;
+const HOUR = 3600000;
+
+// FAT and exFAT don't tell case apart, and é may be written as one character or two.
+const cardKey = rel => rel.replace(/\\/g, '/').normalize('NFC').toLowerCase();
+
+// FAT and exFAT can't hold some names Linux allows: "Live?" can't be created there, and "R.E.M."
+// loses its last dot. The card's name for a library path, the same on every computer.
+function cardName(rel, sep = path.sep) {
+  return rel.split(sep).map(part => part.normalize('NFC').replace(/[<>:"\\/|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || '_').join(sep);
+}
+
+// The folder typed in "Folder on the card", kept inside the card.
+function cardFolder(sub, sep = path.sep) {
+  return String(sub || '').split(/[\\/]+/).map(s => s.trim()).filter(s => s && !/^\.+$/.test(s)).map(s => cardName(s, sep)).join(sep);
+}
+
+const near = (a, b) => Math.abs(a - b) <= 2000;      // FAT stores 2-second times
+// The same moment as FAT may show it: local time, so daylight saving or another computer's time zone
+// shifts it by whole hours.
+function sameTime(a, b) {
+  const d = Math.abs(a - b);
+  return d <= 14 * HOUR + 2000 && Math.min(d % HOUR, HOUR - d % HOUR) <= 2000;
+}
+
+// No prototype: a song's key could be "constructor"
+const map = o => Object.assign(Object.create(null), o && typeof o === 'object' ? o : {});
+const empty = () => ({ v: VERSION, computers: map(), files: map(), removed: map() });
+
+async function load(root) {
+  let s;
+  try { s = JSON.parse(await fsp.readFile(path.join(root, FILE), 'utf8')); } catch { return empty(); }
+  if (!s || typeof s !== 'object') return empty();
+  if (s.v > VERSION) throw new Error('This card was synced with a newer Q2 Sync. Update Q2 Sync on this computer first.');
+  return { v: VERSION, computers: map(s.computers), files: map(s.files), removed: map(s.removed) };
+}
+
+async function save(root, state) {
+  const dst = path.join(root, FILE), tmp = dst + '.tmp';
+  await fsp.mkdir(path.dirname(dst), { recursive: true });
+  await fsp.writeFile(tmp, JSON.stringify(state), { flush: true });
+  await fsp.rm(dst, { force: true });
+  await fsp.rename(tmp, dst);
+}
+
+// What to do with a song of this library. lib and card: {size, mtimeMs}; card is null when the song
+// isn't on the card. Returns 'same', 'copy', 'keep-newer' (the card's is another computer's newer
+// one), 'ask' (removed on another computer) or 'left-off' (asked before, and the answer was no).
+function decide(lib, card, state, key, me) {
+  if (!card) {
+    const gone = state.removed[key];
+    if (!gone || gone.by === me) return 'copy';
+    if (lib.size !== gone.size && lib.mtimeMs > gone.mtime + 2000) return 'copy';       // changed here since
+    return gone.off && gone.off[me] ? 'left-off' : 'ask';
+  }
+  const rec = state.files[key];
+  if (rec && rec.size === card.size && sameTime(rec.mtime, card.mtimeMs)) {
+    // The card has what the record says, so its exact time can be trusted.
+    if (rec.size === lib.size && near(rec.mtime, lib.mtimeMs)) return 'same';
+    if (rec.by === me) return 'copy';
+    if (lib.mtimeMs > rec.mtime) return 'copy';
+    return rec.size === lib.size ? 'same' : 'keep-newer';
+  }
+  if (lib.size === card.size) return sameTime(lib.mtimeMs, card.mtimeMs) || card.mtimeMs > lib.mtimeMs ? 'same' : 'copy';
+  return card.mtimeMs > lib.mtimeMs + 2000 ? 'keep-newer' : 'copy';
+}
+
+// A song on the card that this library doesn't have: 'mine' (it had it, so you deleted it here),
+// 'kept' (asked before, and the answer was to keep it) or 'foreign'.
+function decideExtra(state, key, me) {
+  const rec = state.files[key];
+  if (rec && rec.keep && rec.keep[me]) return 'kept';
+  return rec && rec.in && rec.in[me] ? 'mine' : 'foreign';
+}
+
+// ---- keeping the record
+function noteCopied(state, key, lib, me) {
+  const old = state.files[key];
+  state.files[key] = { size: lib.size, mtime: Math.round(lib.mtimeMs), by: me, in: { ...(old && old.in), [me]: 1 } };
+  delete state.removed[key];
+}
+// Already on the card: this library has it too.
+function noteSeen(state, key, card, me) {
+  let rec = state.files[key];
+  if (!rec || rec.size !== card.size || !sameTime(rec.mtime, card.mtimeMs)) {
+    rec = state.files[key] = { size: card.size, mtime: Math.round(card.mtimeMs), by: null, in: { ...(rec && rec.in) } };
+  }
+  rec.in = { ...rec.in, [me]: 1 };
+  if (rec.keep) delete rec.keep[me];
+  delete state.removed[key];
+}
+function noteRemoved(state, key, card, me) {
+  delete state.files[key];
+  state.removed[key] = { size: card.size, mtime: Math.round(card.mtimeMs), by: me };
+}
+function noteKept(state, key, card, me) {
+  const rec = state.files[key] || (state.files[key] = { size: card.size, mtime: Math.round(card.mtimeMs), by: null, in: {} });
+  rec.keep = { ...rec.keep, [me]: 1 };
+}
+function noteLeftOff(state, key, me) { const g = state.removed[key]; if (g) g.off = { ...g.off, [me]: 1 }; }
+
+// Forgets this computer's "keep it" and "leave it off" answers.
+function forgetAnswers(state, me) {
+  let n = 0;
+  for (const rec of Object.values(state.files)) if (rec.keep && rec.keep[me]) { delete rec.keep[me]; n++; }
+  for (const g of Object.values(state.removed)) if (g.off && g.off[me]) { delete g.off[me]; n++; }
+  return n;
+}
+
+// "JO-PC (Windows)" for the computers in ids, except this one.
+function names(state, ids, me) {
+  return [...new Set(ids)].filter(id => id && id !== me).map(id => (state.computers[id] && state.computers[id].name) || 'another computer');
+}
+
+module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteLeftOff, forgetAnswers, names };

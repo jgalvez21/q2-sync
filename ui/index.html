@@ -5,12 +5,48 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
 <title>Q2 Sync</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="linux.css">
+<script src="platform.js"></script>
 </head>
 <body>
 <header class="titlebar">
   <img src="icon.png" alt="" class="app-icon">
   <span>Q2 Sync</span>
 </header>
+
+<!-- Linux only (linux.css): the sidebar, the toolbar and the window buttons -->
+<aside class="sidebar linux-only">
+  <div class="side-head">
+    <button class="round" id="sideRefresh" title="Look for cards again" aria-label="Look for cards again">
+      <svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12 1.5v3h-3"/></svg>
+    </button>
+    <span class="side-title">Q2 Sync</span>
+    <button class="round" id="menuBtn" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 16 16" class="dots"><circle cx="3.2" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.8" cy="8" r="1"/></svg>
+    </button>
+  </div>
+  <nav id="nav">
+    <button class="side-item" data-view="sync"><svg viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9M13.5 8a5.5 5.5 0 0 1-9.4 3.9M12 1.5v3h-3M4 14.5v-3h3"/></svg>Sync</button>
+    <button class="side-item" data-view="youtube"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.6 5.6v4.8L10.6 8z"/></svg>YouTube Music</button>
+    <button class="side-item" data-view="options"><svg viewBox="0 0 16 16"><path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14"/><circle cx="10.5" cy="4.5" r="1.8"/><circle cx="5.5" cy="11.5" r="1.8"/></svg>Options</button>
+  </nav>
+  <div class="side-heading">Cards</div>
+  <div id="cardList" role="radiogroup" aria-label="Cards"></div>
+  <div class="menu hidden" id="menu" role="menu">
+    <button role="menuitem" id="menuLibrary">Open music library</button>
+    <button role="menuitem" id="menuCard">Open card</button>
+    <div class="menu-note" id="menuVersion"></div>
+  </div>
+</aside>
+<div class="toolbar linux-only" id="toolbar">
+  <div class="pathbar"><svg viewBox="0 0 16 16"><path d="M4.5 1.8h4.9L12.5 5v8.2a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1zM6 4v2M8 4v2"/></svg><span class="ellipsis" id="pathText"></span></div>
+  <button class="round" id="toolEject" title="Eject the card" aria-label="Eject the card"><svg viewBox="0 0 16 16"><path d="M8 3 3 9h10L8 3zM3 12h10"/></svg></button>
+  <div class="lights">
+    <button class="light min" data-action="minimize" title="Minimize" aria-label="Minimize"></button>
+    <button class="light max" data-action="maximize" title="Maximize" aria-label="Maximize"></button>
+    <button class="light close" data-action="close" title="Close" aria-label="Close"></button>
+  </div>
+</div>
 
 <main>
   <!-- Device -->
@@ -39,7 +75,7 @@
   </section>
 
   <!-- Library -->
-  <section class="card library">
+  <section class="card library" id="sourceCard">
     <div class="tile-icon">
       <svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
     </div>
@@ -66,6 +102,7 @@
     </label>
     <button class="btn" id="ytmBtn">Update</button>
     <button class="btn accent hidden" id="ytmFixBtn">Move it</button>
+    <button class="btn accent hidden" id="ytmInstallBtn">Install</button>
   </section>
 
   <!-- Progress -->
@@ -98,12 +135,20 @@
       <label class="toggle"><input type="checkbox" id="musicOnly"><span></span></label>
     </div>
     <div class="setting">
-      <div class="grow"><div class="label">Remove songs I deleted</div><div class="desc">Keeps the card an exact copy of your library. Always asks first.</div></div>
+      <div class="grow"><div class="label">Remove songs I deleted</div><div class="desc">Removes them from the card too. Songs from another computer stay unless you say so.</div></div>
       <label class="toggle"><input type="checkbox" id="mirror"><span></span></label>
     </div>
     <div class="setting">
       <div class="grow"><div class="label">Show all drives</div><div class="desc">Turn on if your card reader shows up as a normal disk.</div></div>
       <label class="toggle"><input type="checkbox" id="allDrives"><span></span></label>
+    </div>
+    <div class="setting">
+      <div class="grow"><div class="label">Conflict answers</div><div class="desc">Songs you chose to keep or leave off this card. Reset to be asked again.</div></div>
+      <button class="btn" id="forgetBtn">Reset</button>
+    </div>
+    <div class="setting linux-only">
+      <div class="grow"><div class="label">See-through window</div><div class="desc">Lets your wallpaper show through the glass.</div></div>
+      <label class="toggle"><input type="checkbox" id="glass"><span></span></label>
     </div>
   </section>
 
@@ -121,6 +166,14 @@
     <svg viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9M13.5 8a5.5 5.5 0 0 1-9.4 3.9M12 1.5v3h-3M4 14.5v-3h3"/></svg>Sync now
   </button>
 </footer>
+
+<div class="sheet-back hidden" id="sheet">
+  <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="sheetTitle" aria-describedby="sheetText">
+    <div class="sheet-title" id="sheetTitle"></div>
+    <div class="sheet-text" id="sheetText"></div>
+    <div class="sheet-buttons" id="sheetButtons"></div>
+  </div>
+</div>
 
 <div class="toast hidden" id="toast"><div class="toast-dot"></div><div id="toastText"></div></div>
 

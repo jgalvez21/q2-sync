@@ -2,6 +2,9 @@ const $ = id => document.getElementById(id);
 let settings = {};
 let drives = [];
 let running = false;
+const LINUX = document.documentElement.classList.contains('linux');
+const chosen = () => drives.find(d => d.letter === $('driveSelect').value);
+const cardLabel = d => (LINUX ? d.label || 'SD card' : d.letter);
 
 const fmt = b => {
   if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(1) + ' GB';
@@ -49,7 +52,7 @@ async function refreshDrives(prefer) {
   for (const d of drives) {
     const o = document.createElement('option');
     o.value = d.letter;
-    o.textContent = `${d.letter}  ${d.label || (d.removable ? 'Removable disk' : 'Local disk')}`;
+    o.textContent = LINUX ? cardLabel(d) : `${d.letter}  ${d.label || (d.removable ? 'Removable disk' : 'Local disk')}`;
     sel.appendChild(o);
   }
   if (drives.some(d => d.letter === want)) sel.value = want;
@@ -58,7 +61,8 @@ async function refreshDrives(prefer) {
 }
 
 function renderDevice() {
-  const d = drives.find(x => x.letter === $('driveSelect').value);
+  const d = chosen();
+  if (LINUX) renderLinux(d);
   const card = $('deviceCard');
   card.classList.toggle('empty', !d);
   $('driveSelect').disabled = !d || running;
@@ -71,10 +75,19 @@ function renderDevice() {
     updateButtons();
     return;
   }
+  $('ejectBtn').lastChild.textContent = d.mounted ? 'Eject' : 'Mount';
+  if (!d.mounted) {
+    $('deviceTitle').textContent = d.label || 'SD card';
+    $('deviceSub').textContent = `${d.fs} · ${fmt(d.size)} · not mounted`;
+    $('storageFill').style.width = '0';
+    $('storageText').textContent = 'Safe to unplug. To use it again, press Mount.';
+    updateButtons();
+    return;
+  }
   const used = d.size - d.free;
   const pct = d.size ? (used / d.size) * 100 : 0;
   $('deviceTitle').textContent = d.label || 'SD card';
-  $('deviceSub').textContent = `${d.letter} · ${d.fs}${d.fs === 'FAT32' ? ' · files over 4 GB will be skipped' : ''}`;
+  $('deviceSub').textContent = `${LINUX ? d.root : d.letter} · ${d.fs}${d.fs === 'FAT32' ? ' · files over 4 GB will be skipped' : ''}${d.readOnly ? ' · read-only' : ''}`;
   $('storageFill').style.width = pct.toFixed(1) + '%';
   $('storageFill').classList.toggle('full', pct > 95);
   $('storageText').textContent = `${fmt(d.free)} free of ${fmt(d.size)}`;
@@ -91,24 +104,35 @@ const ago = iso => {
 };
 let ytm = { present: false };
 async function refreshYtm() {
-  const letter = $('driveSelect').value;
-  ytm = letter ? await window.q2.ytmStatus(letter) : { present: false };
-  $('ytmCard').classList.toggle('hidden', !letter);
+  const d = chosen();
+  const usable = !!d && d.mounted;
+  ytm = usable ? await window.q2.ytmStatus(d.letter) : { present: false };
+  $('ytmCard').classList.toggle('hidden', !usable && !LINUX);
   for (const id of ['ytmAutoRow', 'ytmBtn']) $(id).classList.toggle('hidden', !ytm.present);
   $('ytmFixBtn').classList.toggle('hidden', !ytm.misplaced);
+  $('ytmInstallBtn').classList.toggle('hidden', !usable || !!ytm.misplaced || (ytm.present && !ytm.older));
+  $('ytmInstallBtn').textContent = ytm.present ? 'Update app' : 'Install';
   updateButtons();
+  if (!usable) {
+    $('ytmTitle').textContent = 'No card to set up';
+    $('ytmDesc').textContent = 'Insert your Q2’s microSD card to install YouTube Music on it.';
+    return;
+  }
   if (ytm.misplaced) {
     $('ytmTitle').textContent = 'q2-ytmusic is in a folder on the card';
-    $('ytmDesc').textContent = `It’s in ${letter}\\${ytm.misplaced}, but the Q2 only finds it at the card’s root (${letter}\\.ytmusic).`;
+    $('ytmDesc').textContent = `It’s in ${d.root}${LINUX ? '/' : ''}${ytm.misplaced}, but the Q2 only finds it at the card’s root.`;
     return;
   }
   if (!ytm.present) {
     $('ytmTitle').textContent = 'YouTube Music isn’t on this card';
-    $('ytmDesc').textContent = 'To add it, copy the .ytmusic folder from the q2-ytmusic zip (1.2 or later) to the card’s root. Premium audio is set up here after that.';
+    $('ytmDesc').textContent = 'Install puts q2-ytmusic on the card and sets up Premium audio. It shows on the Q2 in Streaming → YouTube Music.';
     return;
   }
   const p = ytm.player;
-  if (!p) {
+  if (ytm.older) {
+    $('ytmTitle').textContent = 'There’s a newer q2-ytmusic for this card';
+    $('ytmDesc').textContent = 'Update app replaces only the program: your sign-in and settings stay.';
+  } else if (!p) {
     $('ytmTitle').textContent = 'Premium audio isn’t set up yet';
     $('ytmDesc').textContent = 'Update prepares YouTube’s player for the Q2 (needs internet).';
   } else {
@@ -136,12 +160,11 @@ async function updateYtm(force, quiet) {
 }
 
 function renderSource() {
-  const p = $('sourcePath');
-  p.textContent = settings.source || 'No folder chosen';
+  $('sourcePath').textContent = settings.source || 'No folder chosen';
 }
 
 function updateButtons() {
-  const hasDrive = !!$('driveSelect').value;
+  const hasDrive = !!(chosen() && chosen().mounted);
   $('syncBtn').disabled = running || !hasDrive || !settings.source;
   $('previewBtn').disabled = running || !hasDrive || !settings.source;
   $('browseBtn').disabled = running;
@@ -151,6 +174,9 @@ function updateButtons() {
   for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives']) $(id).disabled = running;
   $('ytmBtn').disabled = running || !hasDrive;
   $('ytmFixBtn').disabled = running || !hasDrive;
+  $('ytmInstallBtn').disabled = running || !hasDrive;
+  $('forgetBtn').disabled = running || !hasDrive;
+  if (LINUX) { $('toolEject').disabled = running || !hasDrive; $('sideRefresh').disabled = running; }
 }
 
 // ---------------------------------------------------------------- results
@@ -168,6 +194,7 @@ function showDetails(s, extraErrors) {
   const add = (cls, text) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; li.title = text; ul.appendChild(li); };
   (extraErrors || []).forEach(e => add('warn', e));
   (s.skipped || []).forEach(e => add('warn', e));
+  (s.notes || []).forEach(e => add('note', e));
   s.copyList.forEach(f => add('add', f));
   if (s.copyCount > s.copyList.length) add('', `…and ${(s.copyCount - s.copyList.length).toLocaleString()} more`);
   s.deleteList.forEach(f => add('del', f));
@@ -216,7 +243,7 @@ async function go(previewOnly) {
     $('activity').classList.add('hidden');
     const s = r.summary;
     if (!s.copyCount && !s.deleteCount) setStatus('Your card is already up to date.');
-    else setStatus(`Preview: ${plural(s.copyCount, 'file')} to copy (${fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.`);
+    else setStatus(`Preview: ${plural(s.copyCount, 'file')} to copy (${fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details for conflicts.' : ''}`);
     return;
   }
 
@@ -248,6 +275,7 @@ async function go(previewOnly) {
 // ---------------------------------------------------------------- events
 window.q2.on('status', d => { setStatus(d.text); });
 window.q2.on('progress', p => {
+  if (!running) return;   // the last one can arrive after the result
   $('progressFill').parentElement.classList.remove('indeterminate');
   $('progressFill').style.width = (p.total ? (p.done / p.total) * 100 : 0).toFixed(2) + '%';
   $('actTitle').textContent = p.count ? `Copying ${p.index.toLocaleString()} of ${p.count.toLocaleString()}` : 'Syncing';
@@ -280,37 +308,134 @@ $('ytmFixBtn').addEventListener('click', async () => {
   await refreshYtm();
   if (r.error) { toast(`Couldn’t move q2-ytmusic: ${r.error}`, true); return; }
   if (r.moved) {
-    toast(`q2-ytmusic is at ${letter}\\.ytmusic now.`);
+    toast('q2-ytmusic is at the card’s root now.');
     if (ytm.present && !ytm.player) await updateYtm(false, false);
   }
 });
+$('ytmInstallBtn').addEventListener('click', async () => {
+  $('ytmInstallBtn').disabled = true;
+  setStatus('Copying q2-ytmusic to the card…');
+  const r = await window.q2.ytmInstall($('driveSelect').value);
+  await refreshYtm();
+  if (r.error) { setStatus('Ready'); toast(`Couldn’t install YouTube Music: ${r.error}`, true); return; }
+  toast(`YouTube Music ${r.version} is on the card.`);
+  setStatus(`YouTube Music ${r.version} is on the card.`);
+  await updateYtm(false, true);
+});
 $('ytmAuto').addEventListener('change', () => { settings.ytmAuto = $('ytmAuto').checked; window.q2.saveSettings(settings); });
+$('forgetBtn').addEventListener('click', async () => {
+  const r = await window.q2.forgetAnswers($('driveSelect').value);
+  if (r.error) toast(r.error, true);
+  else toast(r.count ? `You’ll be asked again about ${plural(r.count, 'song')} on the next sync.` : 'There are no answers to reset on this card.');
+});
 $('previewBtn').addEventListener('click', () => go(true));
 $('syncBtn').addEventListener('click', () => go(false));
 $('stopBtn').addEventListener('click', () => { window.q2.cancel(); setStatus('Stopping…'); });
 
-$('ejectBtn').addEventListener('click', async () => {
-  const letter = $('driveSelect').value;
-  if (!letter) return;
-  $('ejectBtn').disabled = true;
-  setStatus(`Ejecting ${letter}…`);
-  const ok = await window.q2.eject(letter);
+async function ejectOrMount() {
+  const d = chosen();
+  if (!d) return;
+  $('ejectBtn').disabled = $('toolEject').disabled = true;
+  const name = cardLabel(d);
+  if (!d.mounted) {
+    setStatus(`Mounting ${name}…`);
+    const r = await window.q2.mount(d.letter);
+    await refreshDrives(d.letter);
+    setStatus('Ready');
+    if (r.error) toast(`Couldn’t mount ${name}: ${r.error}`, true);
+    return;
+  }
+  setStatus(`Ejecting ${name}… don’t unplug it yet.`);
+  const ok = await window.q2.eject(d.letter);
   await refreshDrives();
-  if (ok) { setStatus('Safe to remove the card.'); toast(`${letter} ejected. You can unplug it now.`); }
-  else { setStatus('Ready'); toast(`Couldn’t eject ${letter}. Close any windows using it and try again.`, true); }
-});
+  if (ok) { setStatus('Safe to remove the card.'); toast(`${name} ejected. You can unplug it now.`); }
+  else { setStatus('Ready'); toast(`Couldn’t eject ${name}. Close any windows using it and try again.`, true); }
+}
+$('ejectBtn').addEventListener('click', ejectOrMount);
+
+// ---------------------------------------------------------------- Linux window
+function renderLinux(d) {
+  const sub = $('subFolder').value.trim();
+  $('pathText').textContent = d ? [cardLabel(d), ...sub.split(/[\\/]+/).filter(Boolean)].join('  ›  ') : 'No card';
+  $('menuCard').disabled = !d || !d.mounted;
+  const list = $('cardList');
+  list.innerHTML = '';
+  for (const c of drives) {
+    const b = document.createElement('button');
+    b.className = 'side-item card-item';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(c === d));
+    b.disabled = running;
+    b.append(document.querySelector('.pathbar svg').cloneNode(true), cardLabel(c));
+    b.title = c.root || 'Not mounted';
+    b.addEventListener('click', () => { $('driveSelect').value = c.letter; $('driveSelect').dispatchEvent(new Event('change')); });
+    list.appendChild(b);
+  }
+  if (!drives.length) { const p = document.createElement('div'); p.className = 'side-empty'; p.textContent = 'None connected'; list.appendChild(p); }
+}
+
+function showView(view) {
+  document.body.dataset.view = view;
+  for (const b of document.querySelectorAll('#nav .side-item')) {
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  document.querySelector('main').scrollTop = 0;
+}
+
+function startLinux(init) {
+  if (init.desktop.font) document.documentElement.style.setProperty('--desktop-font', `"${init.desktop.font.replace(/["\\]/g, '')}"`);
+  document.body.classList.toggle('buttons-left', init.desktop.buttonsLeft);
+  const glass = on => document.body.classList.toggle('solid', !on);
+  $('glass').checked = settings.glass !== false;
+  glass($('glass').checked);
+  $('glass').addEventListener('change', () => { settings.glass = $('glass').checked; glass(settings.glass); window.q2.saveSettings(settings); });
+  $('ytmAutoRow').firstElementChild.textContent = 'Check for a newer player after every sync';
+  showView('sync');
+  for (const b of document.querySelectorAll('#nav .side-item')) b.addEventListener('click', () => showView(b.dataset.view));
+  for (const b of document.querySelectorAll('.light')) b.addEventListener('click', () => window.q2.windowButton(b.dataset.action));
+  window.q2.on('maximized', on => document.body.classList.toggle('maximized', on));
+  $('sideRefresh').addEventListener('click', () => refreshDrives());
+  $('toolEject').addEventListener('click', ejectOrMount);
+  $('subFolder').addEventListener('input', () => renderLinux(chosen()));
+
+  const menu = open => { $('menu').classList.toggle('hidden', !open); $('menuBtn').setAttribute('aria-expanded', String(open)); };
+  $('menuVersion').textContent = `Q2 Sync ${init.version}`;
+  $('menuBtn').addEventListener('click', e => { e.stopPropagation(); menu($('menu').classList.contains('hidden')); });
+  document.addEventListener('click', () => menu(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') menu(false); });
+  $('menuLibrary').addEventListener('click', () => settings.source && window.q2.openPath(settings.source));
+  $('menuCard').addEventListener('click', () => chosen() && window.q2.openPath(chosen().root));
+
+  window.q2.on('ask', q => {
+    $('sheetTitle').textContent = q.message;
+    $('sheetText').textContent = q.detail || '';
+    const answer = n => { $('sheet').classList.add('hidden'); document.removeEventListener('keydown', onKey); window.q2.answer(n); };
+    const onKey = e => { if (e.key === 'Escape') answer(q.cancelId); };
+    document.addEventListener('keydown', onKey);
+    $('sheetButtons').replaceChildren(...q.buttons.map((label, n) => {
+      const b = document.createElement('button');
+      b.className = n === q.defaultId ? 'btn accent' : 'btn';
+      b.textContent = label;
+      b.addEventListener('click', () => answer(n));
+      return b;
+    }));
+    $('sheet').classList.remove('hidden');
+    $('sheetButtons').children[q.defaultId].focus();
+  });
+}
 
 // ---------------------------------------------------------------- start
 (async () => {
   const init = await window.q2.init();
   settings = init.settings;
-  document.documentElement.style.setProperty('--accent', init.accent);
-  if (!init.mica) document.body.classList.add('no-mica');
+  if (init.accent) document.documentElement.style.setProperty('--accent', init.accent);
+  if (!init.mica && !LINUX) document.body.classList.add('no-mica');
   $('subFolder').value = settings.subFolder || '';
   $('musicOnly').checked = !!settings.musicOnly;
   $('mirror').checked = !!settings.mirror;
   $('allDrives').checked = !!settings.allDrives;
   $('ytmAuto').checked = settings.ytmAuto !== false;
+  if (LINUX) startLinux(init);
   renderSource();
   await refreshDrives(settings.drive);
 })();

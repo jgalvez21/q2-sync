@@ -6,3 +6,6 @@ QuickJS-ng (MIT), in ytmusic/. See ytmusic/LICENSES.txt.
 
 It downloads YouTube's player from youtube.com on your PC and writes a prepared copy only to your
 own SD card; no YouTube code is in this repository or its releases.
+
+ytmusic/q2-ytmusic.zip is q2-ytmusic 1.2 (https://github.com/jgalvez21/q2-ytmusic, MIT) as released,
+with its own LICENSES.txt inside.

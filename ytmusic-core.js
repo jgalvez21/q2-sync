@@ -9,6 +9,8 @@ const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const zlib = require('zlib');
+const crypto = require('crypto');
 
 const ASSETS = path.join(__dirname, 'ytmusic');
 const VERSIONS = JSON.parse(fs.readFileSync(path.join(ASSETS, 'versions.json'), 'utf8'));
@@ -108,7 +110,7 @@ async function readJSON(p) { try { return JSON.parse(await fsp.readFile(p, 'utf8
 
 async function writeAtomic(dst, data) {
   const tmp = dst + '.tmp';
-  await fsp.writeFile(tmp, data);
+  await fsp.writeFile(tmp, data, { flush: true });
   await fsp.rm(dst, { force: true });
   await fsp.rename(tmp, dst);
 }
@@ -197,7 +199,52 @@ async function status(cardRoot) {
   if (misplaced) return { present: false, misplaced: path.relative(cardRoot, misplaced) };
   if (!fs.existsSync(appDir)) return { present: false };
   const p = await readJSON(path.join(appDir, 'player', 'player.json'));
-  return { present: true, player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs && (p.variant || VERSIONS.variant) === playerVariant(p.id).variant } };
+  return { present: true, older: await isOlder(appDir), player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs && (p.variant || VERSIONS.variant) === playerVariant(p.id).variant } };
+}
+
+const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
+
+// Is the card's q2-ytmusic one of the releases before the one bundled here? One this doesn't know
+// (a newer release, or a build of your own) isn't, so it is never replaced by an older one.
+async function isOlder(appDir) {
+  try { return VERSIONS.app.older.includes(sha256(await fsp.readFile(path.join(appDir, 'q2-ytmusic')))); } catch { return false; }
+}
+
+// The files of a ZIP as {name, data}: stored or deflated entries, which is what package.py writes.
+function unzip(buf) {
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('not a ZIP file');
+  const files = [];
+  let at = buf.readUInt32LE(end + 16);
+  for (let n = buf.readUInt16LE(end + 10); n > 0; n--) {
+    const method = buf.readUInt16LE(at + 10), packed = buf.readUInt32LE(at + 20), nameLen = buf.readUInt16LE(at + 28);
+    const name = buf.toString('utf8', at + 46, at + 46 + nameLen);
+    const local = buf.readUInt32LE(at + 42);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + packed);
+    if (!name.endsWith('/')) files.push({ name, data: method === 8 ? zlib.inflateRawSync(raw) : raw });
+    at += 46 + nameLen + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+  }
+  return files;
+}
+
+// Puts the q2-ytmusic that comes with Q2 Sync at the card's root, or updates the one there. Only its
+// own files are written: the sign-in, the settings and the player on the card stay.
+async function install(cardRoot) {
+  const misplaced = findMisplaced(cardRoot);
+  if (misplaced) throw new Error(`the card has q2-ytmusic in ${path.relative(cardRoot, misplaced)}: move it first`);
+  const zip = await fsp.readFile(path.join(ASSETS, 'q2-ytmusic.zip'));
+  if (sha256(zip) !== VERSIONS.app.sha256) throw new Error('the copy of q2-ytmusic in Q2 Sync is damaged: install Q2 Sync again');
+  const files = unzip(zip);
+  await fsp.mkdir(path.join(cardRoot, '.ytmusic'), { recursive: true });
+  for (const f of files) {
+    if (!/^\.ytmusic\/[\w.-]+$/.test(f.name)) throw new Error(`unexpected file ${f.name}`);
+    const dst = path.join(cardRoot, f.name);
+    await writeAtomic(dst, f.data);
+    if (sha256(await fsp.readFile(dst)) !== sha256(f.data)) throw new Error(`${f.name} didn’t copy correctly: check the card`);
+  }
+  return { installed: true, version: VERSIONS.app.version };
 }
 
 // Moves a misplaced q2-ytmusic to the card's root (a rename: same card, nothing is copied). The
@@ -228,4 +275,4 @@ async function fixMisplaced(cardRoot) {
   return { moved: true, from: path.relative(cardRoot, from) };
 }
 
-module.exports = { prepare, status, fixMisplaced, currentPlayerId, extractSts, checkSts, playerVariant, preprocess, TEST, VERSIONS };
+module.exports = { prepare, status, install, unzip, runQjs, fixMisplaced, currentPlayerId, extractSts, checkSts, playerVariant, preprocess, TEST, VERSIONS };

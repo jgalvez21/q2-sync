@@ -4,6 +4,10 @@ const fs = require('fs');
 const fsp = fs.promises;
 const { execFile } = require('child_process');
 const os = require('os');
+const crypto = require('crypto');
+const card = require('./card');
+const LINUX = process.platform === 'linux';
+const linux = LINUX ? require('./linux') : null;
 const HAS_MICA = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22000;
 
 const MUSIC_EXT = new Set(['.flac', '.mp3', '.m4a', '.aac', '.alac', '.wav', '.aif', '.aiff', '.ogg', '.oga', '.opus',
@@ -20,17 +24,24 @@ let activeStream = null;
 // ------------------------------------------------------------ settings
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const defaults = () => ({
-  source: path.join(app.getPath('home'), 'iCloudDrive', 'Music'),
+  source: LINUX ? linux.defaultLibrary(app.getPath('home'), app.getPath('music')) : path.join(app.getPath('home'), 'iCloudDrive', 'Music'),
   drive: '',
   subFolder: 'Music',
   musicOnly: true,
   mirror: false,
   allDrives: false,
   ytmAuto: true,
+  glass: true,
 });
 function loadSettings() {
   try { return { ...defaults(), ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; }
   catch { return defaults(); }
+}
+// This computer, in the record each sync leaves on the card (card.js).
+function computer() {
+  let { computerId } = loadSettings();
+  if (!computerId) { computerId = crypto.randomUUID(); saveSettings({ computerId }); }
+  return { id: computerId, name: `${os.hostname()} (${LINUX ? 'Linux' : 'Windows'})` };
 }
 function saveSettings(s) {
   try {
@@ -48,7 +59,16 @@ function powershell(script) {
   });
 }
 
+// The drives the window shows. letter names a drive between here and the window (E: on Windows, the
+// file system's id on Linux), root is where its files are (E:\ or /media/you/CARD).
+let known = [];
 async function listDrives(all) {
+  known = LINUX ? await linux.listDrives(all) : (await windowsDrives(all)).map(d => ({ ...d, root: d.letter + '\\', mounted: true }));
+  return known;
+}
+const driveOf = letter => known.find(d => d.letter === letter && d.mounted);
+
+async function windowsDrives(all) {
   if (process.platform !== 'win32') return [];
   const filter = all ? 'DriveType=2 OR DriveType=3' : 'DriveType=2';
   const out = await powershell(
@@ -65,9 +85,10 @@ async function listDrives(all) {
     }));
 }
 
-// Cheap check for drive letters coming and going, so we only ask Windows for details when something changes.
+// Cheap check for drives coming and going, so we only ask the system for details when something changes.
 let lastLetters = '';
 function presentLetters() {
+  if (LINUX) return linux.signature();
   if (process.platform !== 'win32') return '';
   let s = '';
   for (let c = 68; c <= 90; c++) { const L = String.fromCharCode(c); try { if (fs.existsSync(L + ':\\')) s += L; } catch { } }
@@ -83,20 +104,20 @@ function startDriveWatch() {
 }
 
 // ------------------------------------------------------------ scanning
-async function walk(root, onFile, onDir) {
+async function walk(root, onFile, onDir, onError) {
   const stack = [root];
   while (stack.length) {
     if (cancelled) return;
     const dir = stack.pop();
     let entries;
-    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { continue; }
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { if (onError) onError(dir); continue; }
     for (const e of entries) {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (e.name === 'System Volume Information' || e.name === '$RECYCLE.BIN' || e.name.startsWith('.')) continue;
         stack.push(full); if (onDir) onDir(full);
       } else if (e.isFile()) {
-        let st; try { st = await fsp.stat(full); } catch { continue; }
+        let st; try { st = await fsp.stat(full); } catch { if (onError) onError(full); continue; }
         await onFile(full, e.name, st);
       }
     }
@@ -109,25 +130,20 @@ function wanted(name, musicOnly) {
   if (SKIP_NAMES.has(n) || n.startsWith('.')) return false;
   return !musicOnly || isMusic(n);
 }
-function sameFile(src, dst) {
-  if (src.size !== dst.size) return false;
-  const diff = Math.abs(src.mtimeMs - dst.mtimeMs) / 1000;
-  if (diff <= 2) return true;                       // FAT stores 2-second times
-  if (Math.abs(diff - 3600) <= 2) return true;      // daylight-saving shift on FAT
-  return dst.mtimeMs > src.mtimeMs;
-}
-
 function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }
 
-async function buildPlan({ srcRoot, dstRoot, musicOnly, mirror, fsType }) {
-  const plan = { copy: [], del: [], skipped: [], copyBytes: 0, freedBytes: 0, same: 0, libraryFiles: 0 };
+// Compares the library with the card. copy: to copy; back: removed from the card on another computer
+// but still here; del: deleted from this library; foreign: on the card, but never in this library.
+async function buildPlan({ srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType, state, me }) {
+  const plan = { copy: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, libraryFiles: 0 };
   const onCard = new Map();
+  const keyOf = full => card.cardKey(path.relative(cardRoot, full));
 
   if (fs.existsSync(dstRoot)) {
     send('status', { text: 'Reading the card…' });
     await walk(dstRoot, async (full, name, st) => {
       if (name.endsWith(PART)) { plan.del.push({ path: full, leftover: true }); return; }
-      onCard.set(path.relative(dstRoot, full).toLowerCase(), { full, size: st.size, mtimeMs: st.mtimeMs, name });
+      onCard.set(keyOf(full), { full, size: st.size, mtimeMs: st.mtimeMs, name });
     });
   }
   if (cancelled) return null;
@@ -140,23 +156,36 @@ async function buildPlan({ srcRoot, dstRoot, musicOnly, mirror, fsType }) {
     if (!wanted(name, musicOnly)) return;
     plan.libraryFiles++;
     const rel = path.relative(srcRoot, full);
-    const key = rel.toLowerCase();
+    const target = path.join(dstRoot, card.cardName(rel));
+    const key = keyOf(target);
+    if (keep.has(key)) { plan.skipped.push(`${rel} — the card can’t tell its name from another file’s`); return; }
     keep.add(key);
     if (fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); return; }
     const existing = onCard.get(key);
-    if (existing && sameFile(st, existing)) { plan.same++; return; }
-    plan.copy.push({ rel, src: full, dst: path.join(dstRoot, rel), size: st.size, mtime: st.mtime });
-    plan.copyBytes += st.size;
-    if (existing) plan.freedBytes += existing.size;
-  });
+    const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, freed: existing ? existing.size : 0 };
+    switch (card.decide(st, existing, state, key, me)) {
+      case 'same': plan.same++; plan.seen.push({ key, card: existing }); break;
+      case 'copy': plan.copy.push(file); break;
+      case 'ask': plan.back.push(file); break;
+      case 'left-off': plan.notes.push(`${rel} — left off the card, as you chose`); break;
+      case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the card has a newer one from another computer: kept`); break;
+    }
+  }, null, () => plan.unread++);
   if (cancelled) return null;
 
-  if (mirror) {
+  // Files that can't be read now (iCloud or a network folder that's offline) aren't deleted ones.
+  if (mirror && (plan.unread || !plan.libraryFiles)) {
+    plan.skipped.push('Nothing was removed from the card: part of your library couldn’t be read, or it’s empty');
+  } else if (mirror) {
+    const downloads = path.relative(cardRoot, dstRoot) === '' ? path.join(dstRoot, 'YouTube Music') + path.sep : null;
     for (const [key, f] of onCard) {
       if (keep.has(key)) continue;
+      if (downloads && f.full.startsWith(downloads)) continue;   // songs downloaded on the Q2
       if (musicOnly && !isMusic(f.name)) continue;   // leave non-music things on the card alone
-      plan.del.push({ path: f.full, rel: path.relative(dstRoot, f.full) });
-      plan.freedBytes += f.size;
+      const extra = { key, path: f.full, rel: path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs };
+      const kind = card.decideExtra(state, key, me);
+      if (kind === 'mine') plan.del.push(extra);
+      else if (kind === 'foreign') plan.foreign.push(extra);
     }
   }
   return plan;
@@ -166,19 +195,69 @@ function summarize(plan) {
   const realDel = plan.del.filter(d => !d.leftover);
   return {
     libraryFiles: plan.libraryFiles, same: plan.same,
-    copyCount: plan.copy.length, copyBytes: plan.copyBytes,
+    copyCount: plan.copy.length, copyBytes: sum(plan.copy, 'size'),
     deleteCount: realDel.length,
     skipped: plan.skipped,
+    notes: [
+      ...plan.notes,
+      ...plan.back.map(f => `${f.rel} — removed from the card on another computer, still in this library`),
+      ...plan.foreign.map(f => `${f.rel} — on the card, but not from this library`),
+    ].slice(0, 500),
     copyList: plan.copy.slice(0, 500).map(c => c.rel),
     deleteList: realDel.slice(0, 500).map(d => d.rel),
   };
+}
+const sum = (list, field) => list.reduce((n, x) => n + (x[field] || 0), 0);
+const songs = n => `${n.toLocaleString()} song file${n === 1 ? '' : 's'}`;
+const listed = list => list.slice(0, 3).map(f => f.rel).join('\n') + (list.length > 3 ? `\n…and ${(list.length - 3).toLocaleString()} more` : '');
+
+// Asks what the record can't settle, and turns the answers into copies and removals. False: cancelled.
+async function settle(plan, state, me) {
+  if (plan.back.length) {
+    const who = card.names(state, plan.back.map(f => state.removed[f.key].by), me).join(' and ') || 'another computer';
+    const r = await ask({
+      type: 'question', buttons: ['Leave them off', 'Put them back', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `Put ${songs(plan.back.length)} back on the card?`,
+      detail: `Removed on ${who}, but still in this library:\n${listed(plan.back)}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) plan.copy.push(...plan.back);
+    else for (const f of plan.back) card.noteLeftOff(state, f.key, me);
+    plan.back = [];
+  }
+
+  const mine = plan.del.filter(d => !d.leftover);
+  if (mine.length) {
+    const others = card.names(state, mine.flatMap(d => Object.keys((state.files[d.key] || {}).in || {})), me);
+    const r = await ask({
+      type: 'question', buttons: ['Remove them', 'Keep them', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `Remove ${songs(mine.length)} from the card?`,
+      detail: `No longer in your library:\n${listed(mine)}` + (others.length ? `\n\nSome were also in the library of ${others.join(' and ')} when it last synced.` : ''),
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) { plan.del = plan.del.filter(d => d.leftover); for (const f of mine) card.noteKept(state, f.key, f, me); }
+  }
+
+  if (plan.foreign.length) {
+    const who = card.names(state, plan.foreign.flatMap(f => Object.keys((state.files[f.key] || {}).in || {})), me);
+    const r = await ask({
+      type: 'question', buttons: ['Keep them', 'Remove them', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `Keep ${songs(plan.foreign.length)} that didn’t come from this library?`,
+      detail: `${who.length ? `Synced from ${who.join(' and ')}, or copied by hand` : 'Synced by an older Q2 Sync or another computer, or copied by hand'}:\n${listed(plan.foreign)}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) plan.del.push(...plan.foreign);
+    else for (const f of plan.foreign) card.noteKept(state, f.key, f, me);
+    plan.foreign = [];
+  }
+  return true;
 }
 
 // ------------------------------------------------------------ copying
 function copyWithProgress(src, dst, onBytes) {
   return new Promise((resolve, reject) => {
     const r = fs.createReadStream(src, { highWaterMark: 1 << 20 });
-    const w = fs.createWriteStream(dst);
+    const w = fs.createWriteStream(dst, { flush: LINUX });   // Linux would keep it in memory and show the copy done too soon
     activeStream = r;
     const fail = e => { r.destroy(); w.destroy(); reject(e); };
     r.on('data', c => onBytes(c.length));
@@ -189,9 +268,8 @@ function copyWithProgress(src, dst, onBytes) {
   });
 }
 
-function resolveTarget(drive, subFolder) {
-  const sub = String(subFolder || '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
-  return sub ? path.join(drive + '\\', sub) : drive + '\\';
+function resolveTarget(root, subFolder) {
+  return path.join(root, card.cardFolder(subFolder));
 }
 
 async function removeEmptyDirs(root) {
@@ -210,56 +288,48 @@ async function run(opts, previewOnly) {
     const srcRoot = path.resolve(src);
 
     const drives = await listDrives(opts.allDrives);
-    const drive = drives.find(d => d.letter === opts.drive);
+    const drive = drives.find(d => d.letter === opts.drive && d.mounted);
     if (!drive) return { error: 'The SD card isn’t connected. Insert it (or plug in the Q2) and try again.' };
-    const dstRoot = resolveTarget(drive.letter, opts.subFolder);
+    if (drive.readOnly && !previewOnly) return { error: 'The card is read-only. Check the lock switch on its adapter, or the card for errors.' };
+    const dstRoot = resolveTarget(drive.root, opts.subFolder);
 
-    const a = srcRoot.toLowerCase() + '\\', b = dstRoot.toLowerCase().replace(/\\?$/, '\\');
+    const withSep = p => (p.endsWith(path.sep) ? p : p + path.sep);
+    const a = withSep(srcRoot.toLowerCase()), b = withSep(dstRoot.toLowerCase());
     if (a.startsWith(b) || b.startsWith(a)) return { error: 'The music folder and the card folder overlap.' };
 
     saveSettings({ source: opts.source, drive: opts.drive, subFolder: opts.subFolder, musicOnly: opts.musicOnly, mirror: opts.mirror, allDrives: opts.allDrives });
 
-    if (opts.mirror && !previewOnly && dstRoot.length <= 3) {
-      const r = await dialog.showMessageBox(win, {
-        type: 'warning', buttons: ['Continue', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Q2 Sync',
-        message: 'Mirror will manage the whole card',
-        detail: `"Folder on card" is empty, so music files anywhere on ${drive.letter} that aren’t in your library will be removed.`,
-      });
-      if (r.response !== 0) return { cancelled: true };
-    }
-
-    const plan = await buildPlan({ srcRoot, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs });
+    const { id: me, name } = computer();
+    const state = await card.load(drive.root);
+    const plan = await buildPlan({ srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
     if (!plan) return { cancelled: true };
+    if (previewOnly) return { preview: true, summary: summarize(plan) };
+    if (!await settle(plan, state, me)) return { cancelled: true };
     const summary = summarize(plan);
-    if (previewOnly) return { preview: true, summary };
 
-    if (!plan.copy.length && !plan.del.length) return { done: true, upToDate: true, summary };
-
-    const needed = plan.copyBytes - plan.freedBytes;
-    if (needed > drive.free - 50 * 1024 * 1024) {
+    const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size');
+    if (needed > drive.free - 50 * 1024 * 1024 && plan.copy.length) {
       return { error: `Not enough space on the card. You need about ${fmt(needed)} but only ${fmt(drive.free)} is free.`, summary };
     }
 
-    if (summary.deleteCount > 0) {
-      const r = await dialog.showMessageBox(win, {
-        type: 'question', buttons: ['Remove them', 'Keep them', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
-        message: `Remove ${summary.deleteCount} song file${summary.deleteCount === 1 ? '' : 's'} from the card?`,
-        detail: 'These are no longer in your library. Use Preview to see the list.',
-      });
-      if (r.response === 2) return { cancelled: true };
-      if (r.response === 1) plan.del = plan.del.filter(d => d.leftover);
+    state.computers[me] = { name, last: new Date().toISOString() };
+    for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me);
+    if (!plan.copy.length && !plan.del.length) {
+      await card.save(drive.root, state);
+      return { done: true, upToDate: true, summary };
     }
 
     const errors = [];
     let removed = 0;
     for (const d of plan.del) {
       if (cancelled) break;
-      try { await fsp.unlink(d.path); if (!d.leftover) removed++; } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
+      try { await fsp.unlink(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
     }
 
     let done = 0, copied = 0, lastSend = 0;
     const started = Date.now();
-    const total = plan.copyBytes;
+    const total = summary.copyBytes;
+    let saved = Date.now();
     for (let i = 0; i < plan.copy.length; i++) {
       if (cancelled) break;
       const c = plan.copy[i];
@@ -279,7 +349,10 @@ async function run(opts, previewOnly) {
         await fsp.rm(c.dst, { force: true });
         await fsp.rename(tmp, c.dst);
         try { await fsp.utimes(c.dst, new Date(), c.mtime); } catch { }
+        card.noteCopied(state, c.key, c, me);
         copied++;
+        // Now and then, so a card pulled out midway still has a record of most of it
+        if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state); }
       } catch (e) {
         try { await fsp.rm(tmp, { force: true }); } catch { }
         if (!cancelled) errors.push(`${c.rel}: ${e.message}`);
@@ -287,6 +360,7 @@ async function run(opts, previewOnly) {
     }
     activeStream = null;
     if (opts.mirror) await removeEmptyDirs(dstRoot);
+    try { await card.save(drive.root, state); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     send('progress', { index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
     return { done: true, copied, removed, errors, stopped: cancelled, summary };
   } catch (e) {
@@ -294,6 +368,15 @@ async function run(opts, previewOnly) {
   } finally {
     busy = false; activeStream = null;
   }
+}
+
+// A question. On Linux the window shows it in its own style (ui/app.js); on Windows it's a native box.
+function ask(o) {
+  if (!LINUX) return dialog.showMessageBox(win, o);
+  return new Promise(resolve => {
+    ipcMain.once('answer', (_e, n) => resolve({ response: Number.isInteger(n) && n >= 0 && n < o.buttons.length ? n : o.cancelId }));
+    send('ask', { message: o.message, detail: o.detail, buttons: o.buttons, defaultId: o.defaultId, cancelId: o.cancelId });
+  });
 }
 
 function fmt(b) {
@@ -308,7 +391,8 @@ function fmt(b) {
 let ytmBusy = false;
 function ytmPrepare(letter, force) {
   if (ytmBusy) return Promise.resolve({ error: 'Already updating.' });
-  if (!/^[A-Z]:$/i.test(letter || '')) return Promise.resolve({ error: 'No card chosen.' });
+  const drive = driveOf(letter);
+  if (!drive) return Promise.resolve({ error: 'No card chosen.' });
   ytmBusy = true;
   return new Promise(resolve => {
     let settled = false;
@@ -321,18 +405,29 @@ function ytmPrepare(letter, force) {
       if (m.error) finish({ error: m.error });
     });
     child.on('exit', code => finish({ error: `Preparing the player stopped unexpectedly (${code}).` }));
-    child.postMessage({ cardRoot: letter + '\\', force: !!force });
+    child.postMessage({ cardRoot: drive.root, force: !!force });
   });
 }
 
 async function ytmStatus(letter) {
-  if (!/^[A-Z]:$/i.test(letter || '')) return { present: false };
-  try { return await require('./ytmusic-core').status(letter + '\\'); } catch { return { present: false }; }
+  const drive = driveOf(letter);
+  if (!drive) return { present: false };
+  try { return await require('./ytmusic-core').status(drive.root); } catch { return { present: false }; }
 }
 
 async function ytmFix(letter) {
-  if (!/^[A-Z]:$/i.test(letter || '')) return { error: 'No card selected' };
-  try { return await require('./ytmusic-core').fixMisplaced(letter + '\\'); } catch (e) { return { error: e.message }; }
+  const drive = driveOf(letter);
+  if (!drive) return { error: 'No card selected' };
+  try { return await require('./ytmusic-core').fixMisplaced(drive.root); } catch (e) { return { error: e.message }; }
+}
+
+async function ytmInstall(letter) {
+  const drive = driveOf(letter);
+  if (!drive) return { error: 'no card chosen' };
+  if (drive.readOnly) return { error: 'the card is read-only' };
+  if (busy || ytmBusy) return { error: 'wait for the current task to finish' };
+  ytmBusy = true;
+  try { return await require('./ytmusic-core').install(drive.root); } catch (e) { return { error: e.message }; } finally { ytmBusy = false; }
 }
 
 // ------------------------------------------------------------ window
@@ -343,6 +438,8 @@ function accent() {
 
 function createWindow() {
   const dark = nativeTheme.shouldUseDarkColors;
+  const query = { platform: process.platform };
+  if (LINUX) return createLinuxWindow(query);
   win = new BrowserWindow({
     width: 820, height: 720, minWidth: 640, minHeight: 600,
     title: 'Q2 Sync',
@@ -352,22 +449,44 @@ function createWindow() {
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: dark ? '#ffffff' : '#1a1a1a', height: 44 },
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false },
   });
   win.removeMenu();
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query });
   win.once('ready-to-show', () => win.show());
   nativeTheme.on('updated', () => {
     try { win.setTitleBarOverlay({ symbolColor: nativeTheme.shouldUseDarkColors ? '#ffffff' : '#1a1a1a' }); } catch { }
   });
 }
 
+// Frameless and see-through, so ui/linux.css draws the whole window: round corners, glass and buttons.
+function createLinuxWindow(query) {
+  win = new BrowserWindow({
+    width: 920, height: 640, minWidth: 760, minHeight: 520,
+    title: 'Q2 Sync',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    frame: false, transparent: true, backgroundColor: '#00000000',
+    show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false },
+  });
+  win.removeMenu();
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'), { query });
+  win.once('ready-to-show', () => win.show());
+  for (const e of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
+    win.on(e, () => send('maximized', win.isMaximized() || win.isFullScreen()));
+  }
+}
+
+if (LINUX) nativeTheme.themeSource = 'dark';
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     app.setAppUserModelId('com.jgalvez21.q2sync');
-    ipcMain.handle('init', () => ({ settings: loadSettings(), accent: accent(), version: app.getVersion(), mica: HAS_MICA }));
+    ipcMain.handle('init', async () => ({
+      settings: loadSettings(), accent: LINUX ? null : accent(), version: app.getVersion(), mica: HAS_MICA,
+      desktop: LINUX ? await linux.desktop() : null,
+    }));
     ipcMain.handle('save-settings', (_e, s) => saveSettings(s));
     ipcMain.handle('drives', async (_e, all) => { try { return await listDrives(all); } catch { return []; } });
     ipcMain.handle('pick-folder', async (_e, current) => {
@@ -378,6 +497,8 @@ else {
     ipcMain.handle('sync', (_e, opts) => run(opts, false));
     ipcMain.handle('cancel', () => { cancelled = true; if (activeStream) activeStream.destroy(new Error('Stopped')); });
     ipcMain.handle('eject', async (_e, letter) => {
+      if (busy || ytmBusy) return false;
+      if (LINUX) { const d = driveOf(letter); return d ? linux.eject(d) : false; }
       if (!/^[A-Z]:$/i.test(letter)) return false;
       try {
         await powershell(`(New-Object -ComObject Shell.Application).Namespace(17).ParseName('${letter}\\').InvokeVerb('Eject')`);
@@ -386,6 +507,27 @@ else {
       } catch { return false; }
     });
     ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
+    ipcMain.handle('mount', async (_e, letter) => {
+      const d = known.find(x => x.letter === letter);
+      if (!LINUX || !d) return { error: 'That card isn’t connected any more.' };
+      try { await linux.mount(d); return {}; } catch (e) { return { error: e.message }; }
+    });
+    ipcMain.handle('forget-answers', async (_e, letter) => {
+      const d = driveOf(letter);
+      if (!d || busy) return { error: 'No card to change right now.' };
+      try {
+        const state = await card.load(d.root);
+        const count = card.forgetAnswers(state, computer().id);
+        if (count) await card.save(d.root, state);
+        return { count };
+      } catch (e) { return { error: e.message }; }
+    });
+    ipcMain.handle('window-button', (_e, action) => {
+      if (action === 'close') win.close();
+      else if (action === 'minimize') win.minimize();
+      else if (action === 'maximize') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+    });
+    ipcMain.handle('ytm-install', (_e, letter) => ytmInstall(letter));
     ipcMain.handle('ytm-status', (_e, letter) => ytmStatus(letter));
     ipcMain.handle('ytm-update', (_e, letter, force) => ytmPrepare(letter, force));
     ipcMain.handle('ytm-fix', (_e, letter) => ytmFix(letter));

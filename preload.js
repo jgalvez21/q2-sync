@@ -13,8 +13,13 @@ contextBridge.exposeInMainWorld('q2', {
   ytmStatus: letter => ipcRenderer.invoke('ytm-status', letter),
   ytmUpdate: (letter, force) => ipcRenderer.invoke('ytm-update', letter, force),
   ytmFix: letter => ipcRenderer.invoke('ytm-fix', letter),
+  ytmInstall: letter => ipcRenderer.invoke('ytm-install', letter),
+  mount: letter => ipcRenderer.invoke('mount', letter),
+  forgetAnswers: letter => ipcRenderer.invoke('forget-answers', letter),
+  windowButton: action => ipcRenderer.invoke('window-button', action),
+  answer: n => ipcRenderer.send('answer', n),
   on: (channel, fn) => {
-    if (!['progress', 'status', 'drives-changed'].includes(channel)) return;
+    if (!['progress', 'status', 'drives-changed', 'ask', 'maximized'].includes(channel)) return;
     ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

@@ -1,6 +1,6 @@
 name: Release
-# Pushing a tag vX.Y.Z, or running this workflow, builds Q2 Sync for Windows 11 on GitHub's Windows
-# machines and publishes the installer and the portable exe as that release's downloads.
+# Pushing a tag vX.Y.Z, or running this workflow, builds Q2 Sync for Windows 11 and Ubuntu on
+# GitHub's machines and publishes the installer, the portable exe and the .deb as that release's downloads.
 on:
   push:
     tags: ['v*']
@@ -27,7 +27,7 @@ jobs:
       - name: Check
         shell: bash
         run: |
-          for f in main.js preload.js ui/app.js ytmusic-core.js ytmusic-job.js; do node --check "$f"; done
+          for f in main.js preload.js ui/app.js linux.js card.js ytmusic-core.js ytmusic-job.js; do node --check "$f"; done
           v=$(node -p "require('./package.json').version")
           tag="${{ inputs.tag || github.ref_name }}"
           [ "$tag" = "v$v" ] || { echo "tag $tag but package.json says $v"; exit 1; }
@@ -46,3 +46,24 @@ jobs:
             gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "Q2 Sync ${TAG#v}" \
               --notes "Q2 Sync ${TAG#v} for Windows 11. **Q2-Sync-Setup** installs it (Start menu and desktop shortcuts); **portable** is a single exe that runs without installing. Windows SmartScreen may warn because it isn't signed: More info → Run anyway. Changes: see the commits since the last release."
           fi
+
+  linux:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run dist:linux
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release upload "$TAG" dist/q2-sync_*_amd64.deb --clobber

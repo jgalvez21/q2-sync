@@ -72,6 +72,7 @@ main::-webkit-scrollbar-thumb { background: var(--track); border-radius: 10px; b
 }
 .grow { flex: 1; min-width: 0; }
 .hidden { display: none !important; }
+html:not(.linux) .linux-only { display: none; }
 .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .eyebrow { font-size: 12px; color: var(--text-2); }
 .label { font-weight: 400; }
@@ -184,6 +185,7 @@ input[type=text]:focus, select:focus { border-bottom: 2px solid var(--accent); }
 .details li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 .details li.add::before { content: "+  "; color: var(--ok); }
 .details li.del::before { content: "−  "; color: var(--danger); }
+.details li.note::before { content: "≠  "; }
 .details li.warn { color: var(--danger); }
 
 /* Footer --------------------------------------------------------- */

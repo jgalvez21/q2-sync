@@ -1,23 +1,47 @@
 # Q2 Sync
 
-A small Windows 11 app that syncs your music library to the SD card of a **Shanling Q2**.
+A small app for Windows 11 and Ubuntu that syncs your music library to the SD card of a **Shanling Q2**.
 
-![Q2 Sync](docs/preview.png)
+![Q2 Sync on Windows](docs/preview.png)
+![Q2 Sync on Ubuntu](docs/preview-linux.png)
 
 ## Features
-- Fluent / Mica look with your Windows accent color and automatic light/dark mode
+- On Windows, a Fluent / Mica look with your accent color and automatic light/dark mode; on Ubuntu, a
+  macOS 27 style dark glass window that uses your GNOME font and window-button side
 - Detects the SD card (card reader or Q2 in USB storage mode) and shows free space
 - Copies only new or changed files: songs, covers, lyrics (`.lrc`), cue sheets and playlists
 - **Preview** shows exactly what will be copied or removed before anything changes
 - Optional **mirror** mode removes songs you deleted from your library (always asks first)
+- One card, several computers: sync it from Windows and Ubuntu without one undoing the other (see below)
 - Safe copies (temporary `.q2part` file, renamed when complete), free-space check, FAT32 4 GB limit handling
 - Safe **Eject** button
 - **YouTube Music Premium Audio** for [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic): prepares
   YouTube's player for the card so the Q2 can play 256 kbps AAC (see below)
 
-Default library folder: `%USERPROFILE%\iCloudDrive\Music` (change it in the app).
+Default library folder: `%USERPROFILE%\iCloudDrive\Music` on Windows; on Ubuntu `~/iCloud Drive/Music`,
+or your Music folder without it. Change it in the app.
+
+## One card, several computers
+
+Each sync leaves a record on the card (`.q2sync/state.json`, sizes and dates of the songs and the
+names of your computers), so a computer with an older library doesn't undo another one's changes:
+
+| On the card and in this library | What happens |
+|---|---|
+| Changed on one computer only | That change goes to the card |
+| Changed on both, or this library is behind | The newest stays; Details says which |
+| Only on the card, deleted from this library | With **Remove songs I deleted**, removed after asking |
+| Only on the card, never in this library | Stays, unless you choose to remove it |
+| Removed on another computer, still in this library | Asks whether to put it back |
+
+Answers are remembered on the card, per computer; **Options → Conflict answers → Reset** asks again.
+An empty or partly unreadable library (iCloud offline) never removes anything. Q2 Sync 1.1 doesn't
+know the record: use 1.2 or later on every computer.
 
 ## YouTube Music (256 kbps)
+
+**Install** in the YouTube Music panel puts q2-ytmusic 1.2, which comes with Q2 Sync, on the card, and
+updates an older one without touching your sign-in or settings.
 
 With [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic) 1.2 or later on the card and a YouTube Music
 Premium account, the Q2 can stream songs at 256 kbps AAC instead of 128. YouTube scrambles those
@@ -35,7 +59,7 @@ default), Q2 Sync checks after every sync and only rewrites the card when
 YouTube has changed its player. When YouTube changes it, the Q2 plays at 128 kbps until the card is
 updated again. It takes a couple of seconds and runs outside the window, so the app stays responsive.
 
-If the card doesn't have q2-ytmusic yet, the panel says how to add it. If it was unzipped into a
+If q2-ytmusic was unzipped into a
 folder instead of the card's root (Windows' Extract All does that), **Move it** puts it in place.
 
 Nothing is sent anywhere but YouTube, and the player only goes to your card. Mirror mode leaves the
@@ -46,13 +70,19 @@ From [Releases](https://github.com/jgalvez21/q2-sync/releases): `Q2-Sync-Setup-x
 with Start menu and desktop shortcuts, or `Q2-Sync-x.y.z-portable.exe` is a single exe, no install.
 SmartScreen may warn because it isn't signed: **More info → Run anyway**.
 
-A release is built on GitHub's Windows machines: **Actions → Release → Run workflow** with the tag
+On Ubuntu 24.04 or later: `sudo apt install ./q2-sync_x.y.z_amd64.deb`. There's no AppImage because
+Ubuntu's AppArmor rules stop Electron's sandbox in one. FAT and exFAT cards can't hold `: ? " * < > |` or a
+final dot in a name, so there those characters become `_` (and the dot goes) in the copy on the card.
+
+A release is built on GitHub's machines: **Actions → Release → Run workflow** with the tag
 `v` + the version in package.json (e.g. `v1.1.0`).
 
 ## Build
 ```
 npm install
+npm test
 npx electron-builder --win portable --x64
+npm run dist:linux   # installs in /opt/q2-sync: Chromium's sandbox can't start from a path with a space
 ```
 
 `ytmusic/ejs.js` and `ytmusic/qjs.wasm` are rebuilt from their pinned sources by

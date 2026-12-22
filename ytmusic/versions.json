@@ -9,5 +9,14 @@
       "variantPath": "tv-player-ias-tcl.vflset/tv-player-ias-tcl.js"
     }
   },
+  "app": {
+    "version": "1.2",
+    "sha256": "b68120f759713045e2c53a572f7c712a88ee9a2693f1e79a4f972203621ea1d6",
+    "older": [
+      "e2db63cd554fffb016b40ed729ed40a9a4c2b90663080958882c5085ef3d6668",
+      "652bbda0e91ea84da2bfe335039107c547ec1d5d43ae37a3dff3d766df6e76c3",
+      "bf3d38fc056b73dd5fdb2053ad30f7a0be5c0ef32da38da179714cf04bb214b3"
+    ]
+  },
   "ytdlp": "2026.12.12"
 }
