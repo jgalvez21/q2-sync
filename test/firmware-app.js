@@ -30,9 +30,9 @@ const update = path.join(root, 'update.tar');
   fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ source: work, ytmAuto: false }));
   const env = { ...process.env };
   if (!WIN) {   // a card for lsblk to show; not removable, so it isn't listed before the pretend GitHub is in place
-    // The first look is slow, as Windows' is: it mustn't undo the one that finds the card
+    // Looks are slow, as Windows' are, above all the first: it mustn't undo the one that finds the card
     const tree = { blockdevices: [{ name: 'sdz', path: '/dev/sdz', type: 'disk', size: 1e9, rm: false, children: [{ name: 'sdz1', path: '/dev/sdz1', type: 'part', size: 1e9, fstype: 'exfat', label: 'Q2', uuid: 'TEST-CARD', mountpoints: [root] }] }] };
-    fs.writeFileSync(path.join(work, 'lsblk'), `#!/bin/sh\n[ -e '${work}/looked' ] || { touch '${work}/looked'; sleep 3; }\necho '${JSON.stringify(tree)}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(work, 'lsblk'), `#!/bin/sh\n[ -e '${work}/looked' ] || { touch '${work}/looked'; sleep 3; }\nsleep 1\necho '${JSON.stringify(tree)}'\n`, { mode: 0o755 });
     env.PATH = work + ':' + env.PATH;
   }
   const app = await _electron.launch({ executablePath: exe, args: [`--user-data-dir=${cfg}`, ...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : [])], env });
@@ -48,7 +48,7 @@ const update = path.join(root, 'update.tar');
       const all = Buffer.from(global.pretend.serve, 'base64');
       return { ok: true, body: (async function* () {
         for (let at = 0; at < all.length; at += 1 << 20) {
-          if (global.pretend.slow) await new Promise(r => setTimeout(r, 150));
+          while (global.pretend.slow && at >= 3 << 20 && !signal.aborted) await new Promise(r => setTimeout(r, 50));      // stays there until stopped
           signal.throwIfAborted();
           yield all.subarray(at, at + (1 << 20));
         }
