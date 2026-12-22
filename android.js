@@ -40,6 +40,7 @@ function onUsb(dir = '/sys/bus/usb/devices') {
 }
 // direct: those Q2 Sync took from GNOME for a sync (openDirect), as they were
 const direct = new Map(), refused = new Set();
+let returning = Promise.resolve();        // the last one, on its way back to GNOME
 const mounts = () => {
   let names = [];
   try { names = fs.readdirSync(mountDir()).filter(n => n.startsWith('mtp:host=')); } catch { }
@@ -80,6 +81,7 @@ async function listLinux(chosen) {
 async function openLinux(drive) {
   const name = posix.basename(drive.dir);
   if ((!drive.serial && !process.env.Q2SYNC_MTP) || refused.has(name)) return openGnome(drive);
+  await returning;
   const file = path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked');
   direct.set(name, { ...drive });
   const address = process.env.Q2SYNC_MTP ? '' : `mtp://${encodeURIComponent(decodeURIComponent(name.slice(9)))}/`;
@@ -92,7 +94,7 @@ async function openLinux(drive) {
   try {
     const files = await openById(drive, w, drive.root);
     const { close } = files;
-    return Object.assign(files, { direct: true, close() { close(); back(); } });
+    return Object.assign(files, { direct: true, close() { close(); returning = back(); } });
   } catch (e) {
     refused.add(name);        // not tried again until Q2 Sync restarts
     w.end();
