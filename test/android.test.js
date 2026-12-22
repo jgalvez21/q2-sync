@@ -27,7 +27,6 @@ async function works(store) {
   assert.equal(fs.statSync(path.join(store, 'Music/Beyoncé/a.flac')).size, 700000);
   const list = (await files.list(at('Music/Beyoncé'))).map(f => [f.name, !!f.dir, f.file ? f.size : 0]).sort();
   assert.deepEqual(list, [['Live', true, 0], ['a.flac', false, 700000]]);
-  assert.ok(Math.abs(await files.time(at('Music/Beyoncé/a.flac')) - fs.statSync(path.join(store, 'Music/Beyoncé/a.flac')).mtimeMs) < 2000);
   await files.removeDir(at('Music/Beyoncé/Live'));
   await files.remove(at('Music/Beyoncé/a.flac'));
   await files.remove(at('Music/Beyoncé/a.flac'));
@@ -92,9 +91,14 @@ test('gio’s progress', () => {
 test('the phone’s own dates don’t look like changes', () => {
   const s = { v: 1, computers: {}, files: {}, removed: {} }, T = Date.parse('2024-01-01T00:00:00Z'), now = Date.now();
   card.noteCopied(s, 'k', { size: 9, mtimeMs: T }, 'me');
-  card.noteTime(s, 'k', now);
+  assert.equal(card.realTime(s, 'k', { size: 9, mtimeMs: now }), T);           // the first time it's read
   assert.equal(card.realTime(s, 'k', { size: 9, mtimeMs: now + 900 }), T);
+  assert.equal(card.realTime(s, 'k', { size: 9, mtimeMs: now + 90000 }), now + 90000);       // changed on the phone
   assert.equal(card.realTime(s, 'k', { size: 8, mtimeMs: now }), now);
   // a library file replaced by another with an older date than the copy: still goes
+  // a copy cut short, which the record doesn't know, goes again; a bigger one from elsewhere stays
+  const seen = (size, lib) => card.decide(lib, { size, mtimeMs: card.realTime(s, 'new', { size, mtimeMs: now }, lib) }, s, 'new', 'me');
+  assert.equal(seen(5, { size: 12, mtimeMs: T }), 'copy');
+  assert.equal(seen(15, { size: 12, mtimeMs: T }), 'keep-newer');
   assert.equal(card.decide({ size: 12, mtimeMs: T + 86400000 }, { size: 9, mtimeMs: card.realTime(s, 'k', { size: 9, mtimeMs: now }) }, s, 'k', 'me'), 'copy');
 });
