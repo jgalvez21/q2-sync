@@ -46,11 +46,17 @@ music goes to the files of [One Player](https://apps.apple.com/app/id1614115295)
 its files over USB (**Options → App on the iPhone**), in a folder called Music. The same rules for several
 computers apply: the record is in the app's files. Q2 Sync only removes songs, never the app's other files.
 
+A card and an iPhone can sync at the same time: start one, choose the other and start it too.
+
+One Player shows the new songs after **Settings → Scan Local Audio Files** ([its guide](https://oneplayer.cn/guide/import/datacable-import.html));
+no app can press that for you. A song that was copied and is no longer in the app's files (it was imported or
+deleted there) isn't copied again until it changes or you press **Conflict answers → Reset**.
+
 - **Ubuntu:** needs `usbmuxd`, which Ubuntu Desktop has.
 - **Windows:** needs Apple Devices or iTunes installed, for Apple's USB driver and service.
 
-Q2 Sync talks to the iPhone itself (`iphone.js`), without iTunes or libimobiledevice. So far it's tested with a
-pretend iPhone (`test/fake-iphone.js`), not a real one.
+Q2 Sync talks to the iPhone itself (`iphone.js`), without iTunes or libimobiledevice. The tests use
+a pretend iPhone (`test/fake-iphone.js`).
 
 ## YouTube Music (256 kbps)
 

@@ -30,7 +30,8 @@ function messages(socket, size, onMessage) {
   return () => socket.off('data', onData);
 }
 
-// options, which a test can change while it runs: locked, trusted, apps, free, unplugAfter (bytes written)
+// options, which a test can change while it runs: locked, trusted, apps, free, unplugAfter (bytes written),
+// delay (ms for each write), second (a folder: another device, with its own files)
 async function start(root, options = {}) {
   const o = { udid: '00008140-0001ABCD', name: 'iPhone de José', trusted: true, locked: false, free: 50e9, written: 0, ...options };
   o.apps = o.apps || [
@@ -46,12 +47,12 @@ async function start(root, options = {}) {
   const say = (s, m) => { const b = plist.build(m), h = Buffer.alloc(4); h.writeUInt32BE(b.length); s.write(Buffer.concat([h, b])); };
   const plists = (s, on) => messages(s, b => (b.length >= 4 ? 4 + b.readUInt32BE(0) : 0), m => on(plist.parse(m.subarray(4))));
 
-  function lockdown(raw) {
+  function lockdown(raw, id) {
     const handle = s => {
       const stop = plists(s, m => {
         if (m.Request === 'QueryType') return say(s, { Request: 'QueryType', Type: 'com.apple.mobile.lockdown' });
         if (m.Request === 'GetValue') {
-          const all = { DeviceName: o.name, ProductVersion: '26.2', UniqueDeviceID: o.udid, ProductType: 'iPhone17,1', DeviceClass: 'iPhone' };
+          const all = { DeviceName: id === 9 ? 'iPad' : o.name, ProductVersion: '26.2', UniqueDeviceID: o.udid, ProductType: 'iPhone17,1', DeviceClass: 'iPhone' };
           return say(s, { Request: 'GetValue', Value: m.Key ? all[m.Key] : all });
         }
         if (m.Request === 'StartSession') {
@@ -79,22 +80,22 @@ async function start(root, options = {}) {
     });
   }
 
-  function houseArrest(s) {
+  function houseArrest(s, base) {
     const stop = plists(s, m => {
       if (m.Command !== 'VendDocuments' || !o.apps.some(a => a.CFBundleIdentifier === m.Identifier && a.UIFileSharingEnabled)) return say(s, { Error: 'InstallationLookupFailed' });
       say(s, { Status: 'Complete' });
       stop();
-      afc(s);
+      afc(s, base);
     });
   }
 
-  function afc(s) {
+  function afc(s, base) {
     const handles = new Map();
     let next = 1;
     const real = p => {
       const full = path.posix.normalize('/' + p);
       if (full !== '/Documents' && !full.startsWith('/Documents/')) throw Object.assign(new Error(), { code: 'EACCES' });
-      return path.join(root, full);
+      return path.join(base, full);
     };
     const list = o => Buffer.from(Object.entries(o).flat().join('\0') + '\0');
     messages(s, b => (b.length >= 40 ? Number(b.readBigUInt64LE(8)) : 0), m => {
@@ -139,11 +140,11 @@ async function start(root, options = {}) {
         case 'ReadPairRecord': return say(o.trusted ? { PairRecordData: plist.build(pair) } : { MessageType: 'Result', Number: 2 });
         case 'Connect': {
           const port = ((q.PortNumber & 255) << 8) | (q.PortNumber >> 8);
-          const ok = plugged && q.DeviceID === 7 && (port === 62078 || ports[port]);
+          const ok = plugged && (q.DeviceID === 7 || (q.DeviceID === 9 && o.second)) && (port === 62078 || ports[port]);
           say({ MessageType: 'Result', Number: ok ? 0 : 3 });
           if (!ok) return;
           stop();
-          if (port === 62078) lockdown(s); else if (port === 4001) apps(secure(s)); else houseArrest(secure(s));
+          if (port === 62078) lockdown(s, q.DeviceID); else if (port === 4001) apps(secure(s)); else houseArrest(secure(s), q.DeviceID === 9 ? o.second : root);
           return;
         }
         default: return say({ MessageType: 'Result', Number: 1 });

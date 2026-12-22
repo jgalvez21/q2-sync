@@ -61,9 +61,12 @@ async function save(root, state, files = local) {
 
 // What to do with a song of this library. lib and card: {size, mtimeMs}; card is null when the song
 // isn't on the card. Returns 'same', 'copy', 'keep-newer' (the card's is another computer's newer
-// one), 'ask' (removed on another computer) or 'left-off' (asked before, and the answer was no).
-function decide(lib, card, state, key, me) {
+// one), 'ask' (removed on another computer), 'left-off' (asked before, and the answer was no) or, in an
+// app's files, 'taken' (copied before; the app moved it into its library, or you deleted it there).
+function decide(lib, card, state, key, me, inApp = false) {
   if (!card) {
+    const had = state.files[key];
+    if (inApp && had && had.size === lib.size && (sameTime(had.mtime, lib.mtimeMs) || lib.mtimeMs < had.mtime)) return 'taken';
     const gone = state.removed[key];
     if (!gone || gone.by === me) return 'copy';
     if (lib.size !== gone.size && lib.mtimeMs > gone.mtime + 2000) return 'copy';       // changed here since
@@ -103,6 +106,7 @@ function noteSeen(state, key, card, me) {
   }
   rec.in = { ...rec.in, [me]: 1 };
   if (rec.keep) delete rec.keep[me];
+  delete rec.taken;
   delete state.removed[key];
 }
 function noteRemoved(state, key, card, me) {
@@ -115,9 +119,12 @@ function noteKept(state, key, card, me) {
 }
 function noteLeftOff(state, key, me) { const g = state.removed[key]; if (g) g.off = { ...g.off, [me]: 1 }; }
 
-// Forgets this computer's "keep it" and "leave it off" answers.
+function noteTaken(state, key, me) { const rec = state.files[key]; rec.taken = 1; rec.in = { ...rec.in, [me]: 1 }; }
+
+// Forgets this computer's "keep it" and "leave it off" answers, and the songs an app took.
 function forgetAnswers(state, me) {
   let n = 0;
+  for (const [key, rec] of Object.entries(state.files)) if (rec.taken) { delete state.files[key]; n++; }
   for (const rec of Object.values(state.files)) if (rec.keep && rec.keep[me]) { delete rec.keep[me]; n++; }
   for (const g of Object.values(state.removed)) if (g.off && g.off[me]) { delete g.off[me]; n++; }
   return n;
@@ -128,4 +135,4 @@ function names(state, ids, me) {
   return [...new Set(ids)].filter(id => id && id !== me).map(id => (state.computers[id] && state.computers[id].name) || 'another computer');
 }
 
-module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteLeftOff, forgetAnswers, names };
+module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteLeftOff, noteTaken, forgetAnswers, names };

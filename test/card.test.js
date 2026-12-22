@@ -102,3 +102,15 @@ test('the record survives the card; a damaged one is empty and a newer one stops
   fs.writeFileSync(path.join(root, '.q2sync/state.json'), '{"v":2}');
   await assert.rejects(c.load(root), /newer Q2 Sync/);
 });
+
+test('an app that takes its songs away: not copied again, unless they change or it’s reset', () => {
+  const s = after('win');
+  assert.equal(c.decide(f(100), null, s, 'k', 'win', true), 'taken');
+  assert.equal(c.decide(f(100), null, s, 'k', 'lin', true), 'taken');
+  assert.equal(c.decide(f(100), null, s, 'k', 'win'), 'copy');           // a card
+  assert.equal(c.decide(f(100, T + H * 30), null, s, 'k', 'win', true), 'copy');
+  assert.equal(c.decide(f(101), null, s, 'k', 'win', true), 'copy');
+  c.noteTaken(s, 'k', 'lin');
+  assert.equal(c.forgetAnswers(s, 'lin'), 1);
+  assert.equal(c.decide(f(100), null, s, 'k', 'win', true), 'copy');
+});

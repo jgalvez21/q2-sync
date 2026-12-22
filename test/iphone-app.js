@@ -94,18 +94,41 @@ const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdi
   for (let i = 0; i < 6; i++) assert.equal(has(`big/${i}.flac`), 4 << 20);
   assert.deepEqual(fs.readdirSync(path.join(phone.documents, 'Music/big')).filter(n => n.endsWith('.q2part')), []);
 
-  // Another iPhone plugged in while this one syncs: it's listed right away, and the sync goes on
+  // Another device plugged in while this one syncs: it's listed right away, and both sync at once
   for (let i = 0; i < 4; i++) put('one', `slow/${i}.flac`, 4 << 20);
-  phone.options.delay = 500;
+  phone.options.delay = 400;
+  const second = path.join(work, 'second');
+  fs.mkdirSync(path.join(second, 'Documents'), { recursive: true });
   const both = await sync('one', [], async page => {
-    phone.options.second = true;
+    phone.options.second = second;
     await page.waitForFunction(() => document.querySelectorAll('#driveSelect option').length === 2, null, { timeout: 7000 });
-    assert.ok(await page.isVisible('#stopBtn'), 'still syncing');
-    assert.equal(await page.isDisabled('#syncBtn'), true);
-    await page.screenshot({ path: path.join(shots, 'iphone-second.png') });
+    const choose = async letter => {
+      if (process.platform === 'linux') await page.click(`.card-item[data-letter="${letter}"]`); else await page.selectOption('#driveSelect', letter);
+      return page.evaluate(() => ({ busy: !document.getElementById('stopBtn').classList.contains('hidden'), title: document.getElementById('actTitle').textContent }));
+    };
+    const [first, other] = await page.evaluate(() => [...document.querySelectorAll('#driveSelect option')].map(o => o.value));
+    assert.equal((await choose(other)).busy, false);
+    await page.click('#syncBtn');
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(shots, 'iphone-both.png') });
+    assert.deepEqual([(await choose(first)).busy, (await choose(other)).busy], [true, true], 'both syncing');
+    await page.click('#stopBtn');       // stops only this one
+    await page.waitForFunction(() => document.getElementById('actTitle').textContent === 'Stopped', null, { timeout: 15000 });
+    phone.options.delay = 0;
+    await page.click('#syncBtn');
+    await page.waitForFunction(() => document.getElementById('actTitle').textContent === 'Done', null, { timeout: 30000 });
+    await choose(first);
   });
   assert.equal(both.what, 'Copied 4 files');
-  phone.options.second = false; phone.options.delay = 0;
+  assert.equal(fs.statSync(path.join(second, 'Documents/Music/slow/3.flac')).size, 4 << 20);
+  assert.equal(has('slow/3.flac'), 4 << 20);
+  phone.options.second = null;
+
+  // One Player may move what it scans into its library: that isn't copied again, unless asked
+  fs.rmSync(path.join(phone.documents, 'Music/slow'), { recursive: true });
+  assert.equal((await sync('one')).title, 'Up to date');
+  put('one', 'slow/0.flac', 1000, T + 99999);
+  assert.equal((await sync('one')).what, 'Copied 1 file');
 
   // Locked: says so, and comes back by itself
   phone.options.locked = true;

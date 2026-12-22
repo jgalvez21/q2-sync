@@ -19,9 +19,8 @@ const PART = '.q2part';
 const GB4 = 4 * 1024 * 1024 * 1024;
 
 let win = null;
-let busy = false;
-let cancelled = false;
-let activeStream = null;
+// The syncs and previews under way, by the device's letter: one each, so a card and an iPhone can go at once.
+const jobs = new Map();
 
 // ------------------------------------------------------------ settings
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -114,17 +113,17 @@ async function startDriveWatch() {
     try {
       const now = await present();
       // Nothing tells us when an iPhone is unlocked or trusts this computer, so ask it again now and then.
-      const again = !busy && known.some(d => d.waiting) && ++ticks % 3 === 0;
+      const again = !jobs.size && known.some(d => d.waiting) && ++ticks % 3 === 0;
       if (now !== lastLetters || again) { lastLetters = now; send('drives-changed'); }
     } finally { looking = false; }
   }, 2000);
 }
 
 // ------------------------------------------------------------ scanning
-async function walk(files, root, onFile, onDir, onError) {
+async function walk(job, files, root, onFile, onDir, onError) {
   const stack = [root];
   while (stack.length) {
-    if (cancelled) return;
+    if (job.cancelled) return;
     const dir = stack.pop();
     let entries;
     try { entries = await files.list(dir); } catch (e) { if (files.lost) throw e; if (onError) onError(dir); continue; }
@@ -149,25 +148,25 @@ function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.se
 
 // Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; back:
 // removed from the card on another computer but still here; del: deleted from this library; foreign: on the card, but never in this library.
-async function buildPlan({ files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType, state, me }) {
-  const plan = { copy: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, libraryFiles: 0 };
+async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType, state, me }) {
+  const plan = { copy: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
   const onCard = new Map();
   const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
 
   if (await files.exists(dstRoot)) {
-    send('status', { text: `Reading the ${on}…` });
-    await walk(files, dstRoot, async (full, name, st) => {
+    send('status', { letter: job.letter, text: `Reading the ${on}…` });
+    await walk(job, files, dstRoot, async (full, name, st) => {
       if (name.endsWith(PART)) { plan.del.push({ path: full, leftover: true }); return; }
       onCard.set(keyOf(full), { full, size: st.size, mtimeMs: st.mtimeMs, name });
     });
   }
-  if (cancelled) return null;
+  if (job.cancelled) return null;
 
-  send('status', { text: 'Reading your library…' });
+  send('status', { letter: job.letter, text: 'Reading your library…' });
   const keep = new Set();
   let n = 0;
-  await walk(local, srcRoot, async (full, name, st) => {
-    if (++n % 250 === 0) send('status', { text: `Reading your library… ${n.toLocaleString()} files` });
+  await walk(job, local, srcRoot, async (full, name, st) => {
+    if (++n % 250 === 0) send('status', { letter: job.letter, text: `Reading your library… ${n.toLocaleString()} files` });
     if (!wanted(name, musicOnly)) return;
     plan.libraryFiles++;
     const rel = path.relative(srcRoot, full);
@@ -178,15 +177,16 @@ async function buildPlan({ files, on, srcRoot, cardRoot, dstRoot, musicOnly, mir
     if (fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); return; }
     const existing = onCard.get(key);
     const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, freed: existing ? existing.size : 0 };
-    switch (card.decide(st, existing, state, key, me)) {
+    switch (card.decide(st, existing, state, key, me, files !== local)) {
       case 'same': plan.same++; plan.seen.push({ key, card: existing }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
+      case 'taken': plan.taken++; plan.same++; card.noteTaken(state, key, me); break;
       case 'left-off': plan.notes.push(`${rel} — left off the ${on}, as you chose`); break;
       case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one from another computer: kept`); break;
     }
   }, null, () => plan.unread++);
-  if (cancelled) return null;
+  if (job.cancelled) return null;
 
   // Files that can't be read now (iCloud or a network folder that's offline) aren't deleted ones.
   if (mirror && (plan.unread || !plan.libraryFiles)) {
@@ -214,6 +214,7 @@ function summarize(plan, on) {
     deleteCount: realDel.length,
     skipped: plan.skipped,
     notes: [
+      ...(plan.taken ? [`${songs(plan.taken)} copied before and no longer in the app’s files: it imported or deleted them, so they aren’t copied again (Conflict answers → Reset copies them)`] : []),
       ...plan.notes,
       ...plan.back.map(f => `${f.rel} — removed from the ${on} on another computer, still in this library`),
       ...plan.foreign.map(f => `${f.rel} — on the ${on}, but not from this library`),
@@ -269,9 +270,9 @@ async function settle(plan, state, me, on) {
 }
 
 // ------------------------------------------------------------ copying
-async function removeEmptyDirs(files, root, removed) {
+async function removeEmptyDirs(job, files, root, removed) {
   const dirs = [];
-  if (files === local) await walk(files, root, async () => { }, d => dirs.push(d));
+  if (files === local) await walk(job, files, root, async () => { }, d => dirs.push(d));
   else {
     // On the iPhone only the folders the removed songs leave empty: the app may have empty ones of its own.
     const seen = new Set();
@@ -283,8 +284,9 @@ async function removeEmptyDirs(files, root, removed) {
 }
 
 async function run(opts, previewOnly) {
-  if (busy) return { error: 'Already running.' };
-  busy = true; cancelled = false;
+  if (jobs.has(opts.drive)) return { error: 'Already running.' };
+  const job = { letter: opts.drive, cancelled: false, stream: null };
+  jobs.set(job.letter, job);
   let files = local;
   try {
     const src = String(opts.source || '').trim();
@@ -312,7 +314,7 @@ async function run(opts, previewOnly) {
     const { id: me, name } = computer();
     files = await openFiles(drive);
     const state = await card.load(drive.root, files);
-    const plan = await buildPlan({ files, on, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
+    const plan = await buildPlan({ job, files, on, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
     if (!plan) return { cancelled: true };
     if (previewOnly) return { preview: true, summary: summarize(plan, on) };
     if (!await settle(plan, state, me, on)) return { cancelled: true };
@@ -333,7 +335,7 @@ async function run(opts, previewOnly) {
     const errors = [];
     let removed = 0;
     for (const d of plan.del) {
-      if (cancelled || files.lost) break;
+      if (job.cancelled || files.lost) break;
       try { await files.remove(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
     }
 
@@ -342,7 +344,7 @@ async function run(opts, previewOnly) {
     const total = summary.copyBytes;
     let saved = Date.now();
     for (let i = 0; i < plan.copy.length; i++) {
-      if (cancelled || files.lost) break;
+      if (job.cancelled || files.lost) break;
       const c = plan.copy[i];
       const tmp = c.dst + PART;
       const tick = force => {
@@ -351,13 +353,13 @@ async function run(opts, previewOnly) {
         lastSend = now;
         const secs = (now - started) / 1000;
         const speed = secs > 0.5 ? done / secs : 0;
-        send('progress', { index: i + 1, count: plan.copy.length, file: c.rel, done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
+        send('progress', { letter: job.letter, index: i + 1, count: plan.copy.length, file: c.rel, done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
       };
       tick(true);
       try {
         await files.mkdir(files.path.dirname(c.dst));
         const copy = files.copyIn(c.src, tmp, n => { done += n; tick(false); });
-        activeStream = copy.stream;
+        job.stream = copy.stream;
         await copy.done;
         await files.remove(c.dst);
         await files.rename(tmp, c.dst);
@@ -368,24 +370,31 @@ async function run(opts, previewOnly) {
         if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }
       } catch (e) {
         try { await files.remove(tmp); } catch { }
-        if (!cancelled) errors.push(`${c.rel}: ${e.message}`);
+        if (!job.cancelled) errors.push(`${c.rel}: ${e.message}`);
         if (files.lost) break;   // unplugged: the rest would fail the same way
       }
     }
-    activeStream = null;
-    if (opts.mirror && !files.lost) await removeEmptyDirs(files, dstRoot, plan.del.filter(d => !d.leftover));
+    job.stream = null;
+    if (opts.mirror && !files.lost) await removeEmptyDirs(job, files, dstRoot, plan.del.filter(d => !d.leftover));
     try { if (!files.lost) await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
-    send('progress', { index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
-    return { done: true, copied, removed, errors, stopped: cancelled || files.lost, summary };
+    send('progress', { letter: job.letter, index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
+    return { done: true, app: drive.phone ? drive.app.name : null, copied, removed, errors, stopped: job.cancelled || files.lost, summary };
   } catch (e) {
     return { error: e.message };
   } finally {
-    busy = false; activeStream = null; files.close();
+    jobs.delete(job.letter); files.close();
   }
 }
 
 // A question. On Linux the window shows it in its own style (ui/app.js); on Windows it's a native box.
+// One at a time: a card and an iPhone syncing at once may both have something to ask.
+let asking = Promise.resolve();
 function ask(o) {
+  const answer = asking.then(() => showQuestion(o));
+  asking = answer.catch(() => { });
+  return answer;
+}
+function showQuestion(o) {
   if (!LINUX) return dialog.showMessageBox(win, o);
   return new Promise(resolve => {
     ipcMain.once('answer', (_e, n) => resolve({ response: Number.isInteger(n) && n >= 0 && n < o.buttons.length ? n : o.cancelId }));
@@ -414,7 +423,7 @@ function ytmPrepare(letter, force) {
     const finish = r => { if (settled) return; settled = true; ytmBusy = false; clearTimeout(timer); resolve(r); };
     const timer = setTimeout(() => { child.kill(); finish({ error: 'Preparing the player took too long. Try again.' }); }, 180000);
     child.on('message', m => {
-      if (m.log) send('status', { text: m.log });
+      if (m.log) send('status', { letter, text: m.log });
       if (m.done) finish(m.done);
       if (m.error) finish({ error: m.error });
     });
@@ -439,7 +448,7 @@ async function ytmInstall(letter) {
   const drive = driveOf(letter);
   if (!drive) return { error: 'no card chosen' };
   if (drive.readOnly) return { error: 'the card is read-only' };
-  if (busy || ytmBusy) return { error: 'wait for the current task to finish' };
+  if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
   ytmBusy = true;
   try { return await require('./ytmusic-core').install(drive.root); } catch (e) { return { error: e.message }; } finally { ytmBusy = false; }
 }
@@ -509,9 +518,9 @@ else {
     });
     ipcMain.handle('preview', (_e, opts) => run(opts, true));
     ipcMain.handle('sync', (_e, opts) => run(opts, false));
-    ipcMain.handle('cancel', () => { cancelled = true; if (activeStream) activeStream.destroy(new Error('Stopped')); });
+    ipcMain.handle('cancel', (_e, letter) => { const job = jobs.get(letter); if (!job) return; job.cancelled = true; if (job.stream) job.stream.destroy(new Error('Stopped')); });
     ipcMain.handle('eject', async (_e, letter) => {
-      if (busy || ytmBusy) return false;
+      if (jobs.has(letter) || ytmBusy) return false;
       if (LINUX) { const d = driveOf(letter); return d ? linux.eject(d) : false; }
       if (!/^[A-Z]:$/i.test(letter)) return false;
       try {
@@ -528,7 +537,7 @@ else {
     });
     ipcMain.handle('forget-answers', async (_e, letter) => {
       const d = deviceOf(letter);
-      if (!d || busy) return { error: 'No card or iPhone to change right now.' };
+      if (!d || jobs.has(letter)) return { error: 'No card or iPhone to change right now.' };
       let files = local;
       try {
         files = await openFiles(d);
@@ -550,5 +559,5 @@ else {
     createWindow();
     startDriveWatch();
   });
-  app.on('window-all-closed', () => { cancelled = true; app.quit(); });
+  app.on('window-all-closed', () => { for (const job of jobs.values()) job.cancelled = true; app.quit(); });
 }

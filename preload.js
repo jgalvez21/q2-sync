@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('q2', {
   pickFolder: current => ipcRenderer.invoke('pick-folder', current),
   preview: opts => ipcRenderer.invoke('preview', opts),
   sync: opts => ipcRenderer.invoke('sync', opts),
-  cancel: () => ipcRenderer.invoke('cancel'),
+  cancel: letter => ipcRenderer.invoke('cancel', letter),
   eject: letter => ipcRenderer.invoke('eject', letter),
   openPath: p => ipcRenderer.invoke('open-path', p),
   ytmStatus: letter => ipcRenderer.invoke('ytm-status', letter),
