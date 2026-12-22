@@ -90,8 +90,9 @@ html:not(.linux) .linux-only { display: none; }
   color: var(--accent);
 }
 .device-glyph svg { width: 44px; height: 44px; stroke-width: 2; }
-body:not(.phone) .device-glyph #phoneIcon, body.phone .device-glyph svg:not(#phoneIcon) { display: none; }
-.device-glyph #phoneIcon { stroke-width: 1; }
+body:not(.phone) .device-glyph #phoneIcon, body.phone .device-glyph svg:not(#phoneIcon),
+body:not(.usb) .device-glyph #usbIcon, body.usb .device-glyph svg:not(#usbIcon) { display: none; }
+.device-glyph #phoneIcon, .device-glyph #usbIcon { stroke-width: 1; }
 body.phone #ejectBtn { display: none; }
 .sd-label { fill: color-mix(in srgb, var(--accent) 35%, transparent); stroke: none; }
 .device.empty .device-glyph { background: var(--control); color: var(--text-2); animation: pulse 2.4s ease-in-out infinite; }

@@ -26,6 +26,7 @@
       "copy.js",
       "files.js",
       "iphone.js",
+      "kind.js",
       "plist.js",
       "ytmusic-core.js",
       "ytmusic-job.js",
