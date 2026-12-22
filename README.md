@@ -1,6 +1,7 @@
 # Q2 Sync
 
-A small app for Windows 11 and Ubuntu that syncs your music library to the SD card of a **Shanling Q2**.
+A small app for Windows 11 and Ubuntu that syncs your music library to the SD card of a **Shanling Q2**, or
+to a music app on an **iPhone**.
 
 ![Q2 Sync on Windows](docs/preview.png)
 ![Q2 Sync on Ubuntu](docs/preview-linux.png)
@@ -37,6 +38,19 @@ names of your computers), so a computer with an older library doesn't undo anoth
 Answers are remembered on the card, per computer; **Options → Conflict answers → Reset** asks again.
 An empty or partly unreadable library (iCloud offline) never removes anything. Q2 Sync 1.1 doesn't
 know the record: use 1.2 or later on every computer.
+
+## iPhone
+
+Connect the iPhone with its cable, unlock it and tap **Trust**. It shows up next to your cards, and the
+music goes to the files of [One Player](https://apps.apple.com/app/id1614115295), or of another app that shares
+its files over USB (**Options → App on the iPhone**), in a folder called Music. The same rules for several
+computers apply: the record is in the app's files. Q2 Sync only removes songs, never the app's other files.
+
+- **Ubuntu:** needs `usbmuxd`, which Ubuntu Desktop has.
+- **Windows:** needs Apple Devices or iTunes installed, for Apple's USB driver and service.
+
+Q2 Sync talks to the iPhone itself (`iphone.js`), without iTunes or libimobiledevice. So far it's tested with a
+pretend iPhone (`test/fake-iphone.js`), not a real one.
 
 ## YouTube Music (256 kbps)
 

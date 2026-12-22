@@ -374,7 +374,7 @@ async function run(opts, previewOnly) {
     }
     activeStream = null;
     if (opts.mirror && !files.lost) await removeEmptyDirs(files, dstRoot, plan.del.filter(d => !d.leftover));
-    try { await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
+    try { if (!files.lost) await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     send('progress', { index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
     return { done: true, copied, removed, errors, stopped: cancelled || files.lost, summary };
   } catch (e) {

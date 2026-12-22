@@ -391,9 +391,12 @@ async function ejectOrMount() {
 $('ejectBtn').addEventListener('click', ejectOrMount);
 
 // ---------------------------------------------------------------- Linux window
+function icon(id) { const i = $(id).cloneNode(true); i.removeAttribute('id'); i.removeAttribute('class'); return i; }
 function renderLinux(d) {
   const sub = $('subFolder').value.trim();
   $('pathText').textContent = d ? [cardLabel(d), ...(d.app ? [d.app.name] : []), ...sub.split(/[\\/]+/).filter(Boolean)].join('  ›  ') : 'No card';
+  $('pathCard').classList.toggle('hidden', !!(d && d.phone));
+  $('pathPhone').classList.toggle('hidden', !(d && d.phone));
   $('menuCard').disabled = !d || !d.mounted || d.phone;
   const list = $('cardList');
   list.innerHTML = '';
@@ -403,7 +406,7 @@ function renderLinux(d) {
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', String(c === d));
     b.disabled = running;
-    b.append(document.querySelector(c.phone ? '#phoneIcon' : '.pathbar svg').cloneNode(true), cardLabel(c));
+    b.append(icon(c.phone ? 'pathPhone' : 'pathCard'), cardLabel(c));
     b.title = c.phone ? c.problem || c.app.name : c.root || 'Not mounted';
     b.addEventListener('click', () => { $('driveSelect').value = c.letter; $('driveSelect').dispatchEvent(new Event('change')); });
     list.appendChild(b);
