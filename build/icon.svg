@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd75a"/><stop offset=".55" stop-color="#fbab26"/><stop offset="1" stop-color="#ee7a14"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".5" stop-color="#ffc85a"/><stop offset="1" stop-color="#d9640a"/></linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c454b"/><stop offset="1" stop-color="#231e23"/></linearGradient>
+    <linearGradient id="pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe59a"/><stop offset="1" stop-color="#f4b63c"/></linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe9bd"/></linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#8a3a00" flood-opacity=".45"/></filter>
+  </defs>
+  <circle cx="256" cy="256" r="240" fill="url(#rim)"/>
+  <circle cx="256" cy="256" r="233" fill="url(#disc)"/>
+  <!-- microSD: narrower at the contacts, with the notch on its right side -->
+  <path filter="url(#drop)" fill="url(#card)" d="M172 98H306a18 18 0 0 1 18 18V168a14 14 0 0 0 5 10l22 20a18 18 0 0 1 6 13V394a22 22 0 0 1-22 22H176a22 22 0 0 1-22-22V116a18 18 0 0 1 18-18z"/>
+  <path fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="3" d="M156 180V116a16 16 0 0 1 16-16H306a16 16 0 0 1 16 16V160"/>
+  <g fill="url(#pin)"><rect x="174" y="118" width="20" height="50" rx="6"/><rect x="202" y="118" width="20" height="50" rx="6"/><rect x="230" y="118" width="20" height="50" rx="6"/><rect x="258" y="118" width="20" height="50" rx="6"/><rect x="286" y="118" width="20" height="50" rx="6"/></g>
+  <g fill="url(#note)">
+    <path d="M221 232a12 12 0 0 1 9-11.600l74-19a10 10 0 0 1 12.500 9.700V338h-20V256l-55.500 14.300V356h-20z"/>
+    <ellipse cx="216" cy="357" rx="27" ry="21" transform="rotate(-18 216 357)"/>
+    <ellipse cx="291.500" cy="339" rx="27" ry="21" transform="rotate(-18 291.500 339)"/>
+  </g>
+</svg>

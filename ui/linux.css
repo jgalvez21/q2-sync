@@ -5,7 +5,7 @@
   --accent: #58c2e8;                 /* the theme's folders */
   --text: #f6f3f4;
   --text-2: #b9b3b6;
-  --glass: rgba(46, 41, 45, .93);    /* the desktop may blur what shows through; readable without it */
+  --glass: rgba(46, 41, 45, .985);   /* a hint of the wallpaper: without blur, more makes text hard to read */
   --side: rgba(255, 255, 255, .115);
   --card: rgba(255, 255, 255, .055);
   --stroke: rgba(255, 255, 255, .09);

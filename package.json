@@ -1,6 +1,6 @@
 {
   "name": "q2-sync",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Sync your music library to the Shanling Q2 SD card",
   "main": "main.js",
   "author": "jgalvez21",
@@ -71,7 +71,7 @@
           ]
         }
       ],
-      "icon": "build/icon_1024.png",
+      "icon": "build/icons",
       "category": "AudioVideo",
       "synopsis": "Sync your music library to the Shanling Q2",
       "executableName": "q2-sync",
