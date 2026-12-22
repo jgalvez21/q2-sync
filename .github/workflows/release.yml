@@ -113,6 +113,7 @@ jobs:
           xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
           xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots
           xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots wpd
+          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots mtp
       - name: Test the app putting the Q2's firmware on a card
         timeout-minutes: 5
         run: |

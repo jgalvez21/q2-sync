@@ -397,7 +397,7 @@ async function run(opts, previewOnly) {
       files, root: drive.root, list: plan.copy, part: PART, job,
       tight: !drive.phone && drive.free - Math.max(needed, 0) < 4 * BATCH_BYTES,
       onFile: (c, i) => { current = { c, i }; tick(true); },
-      onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
+      onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, late: true, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
       onDone: async c => {
         card.noteCopied(state, c.key, c, me);
         copied++;
