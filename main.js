@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
+const { kindOf } = require('./kind');
 const { copyAll, BATCH_BYTES } = require('./copy');
 const local = require('./files');
 const iphone = require('./iphone');
@@ -31,6 +32,8 @@ const defaults = () => ({
   drive: '',
   subFolder: 'Music',
   phoneFolder: 'Music',
+  usbFolder: 'Music',
+  kinds: {},      // 'card' or 'usb', by the drive's id, where you chose it
   phoneApp: '',
   phoneStorage: '',
   musicOnly: true,
@@ -69,23 +72,35 @@ function powershell(script) {
 // file system's id on Linux), root is where its files are (E:\ or /media/you/CARD).
 let known = [];
 async function listDrives(all) {
-  const [cards, phones, androids] = await Promise.all([
+  const { kinds, phoneApp, phoneStorage } = loadSettings();
+  const [cards, iphones, androids] = await Promise.all([
     (LINUX ? linux.listDrives(all) : windowsDrives(all).then(l => l.map(d => ({ ...d, root: d.letter + '\\', mounted: true })))),
-    iphone.listDrives(loadSettings().phoneApp), android.listDrives(loadSettings().phoneStorage)].map(p => p.catch(() => [])));
-  known = [...cards, ...phones, ...androids];
+    iphone.listDrives(phoneApp), android.listDrives(phoneStorage)].map(p => p.catch(() => [])));
+  for (const c of cards) c.kind = await kindOf(c, c.id && kinds[c.id]);
+  cards.sort((a, b) => (a.kind === 'usb') - (b.kind === 'usb'));      // the Q2's card is the one shown first
+  known = [...cards, ...iphones, ...androids];
   return known;
 }
 const deviceOf = letter => known.find(d => d.letter === letter && d.mounted);
 const driveOf = letter => { const d = deviceOf(letter); return d && !d.phone ? d : undefined; };
-const openFiles = drive => (drive.phone ? phones(drive).open(drive) : local);
-const nameOf = drive => (drive.android ? 'phone' : drive.phone ? 'iPhone' : 'card');
 const phones = drive => (drive.android ? android : iphone);
+const openFiles = drive => (drive.phone ? phones(drive).open(drive) : local);
+const q2CardOf = letter => { const d = driveOf(letter); return d && d.kind !== 'usb' ? d : undefined; };
+const nameOf = drive => (drive.android ? 'phone' : drive.phone ? 'iPhone' : drive.kind === 'usb' ? 'USB drive' : 'card');
 
 async function windowsDrives(all) {
   if (process.platform !== 'win32') return [];
   const filter = all ? 'DriveType=2 OR DriveType=3' : 'DriveType=2';
-  const out = await powershell(
-    `Get-CimInstance Win32_LogicalDisk -Filter '${filter}' | Select-Object DeviceID,VolumeName,FileSystem,FreeSpace,Size,DriveType | ConvertTo-Json -Compress`);
+  // The hardware behind each letter, to tell a USB drive from a card: letter -> partition -> disk
+  const out = await powershell(`$hw = @{}
+try {
+  $disks = @{}; Get-CimInstance Win32_DiskDrive | ForEach-Object { $disks[$_.DeviceID] = $_ }
+  $parts = @{}; Get-CimInstance Win32_DiskDriveToDiskPartition | ForEach-Object { $parts[$_.Dependent.DeviceID] = $disks[$_.Antecedent.DeviceID] }
+  Get-CimInstance Win32_LogicalDiskToPartition | ForEach-Object { $hw[$_.Dependent.DeviceID] = $parts[$_.Antecedent.DeviceID] }
+} catch { }
+Get-CimInstance Win32_LogicalDisk -Filter '${filter}' | ForEach-Object { $d = $hw[$_.DeviceID]
+  [pscustomobject]@{ DeviceID = $_.DeviceID; VolumeName = $_.VolumeName; FileSystem = $_.FileSystem; FreeSpace = $_.FreeSpace; Size = $_.Size; DriveType = $_.DriveType
+    Serial = $_.VolumeSerialNumber; Model = "$($d.Model)"; Usb = ("$($d.InterfaceType)" -eq 'USB' -or "$($d.PNPDeviceID)" -like 'USB*') } } | ConvertTo-Json -Compress`);
   if (!out.trim()) return [];
   let rows = JSON.parse(out);
   if (!Array.isArray(rows)) rows = [rows];
@@ -95,6 +110,7 @@ async function windowsDrives(all) {
     .map(r => ({
       letter: r.DeviceID, label: r.VolumeName || '', fs: r.FileSystem || '',
       free: Number(r.FreeSpace) || 0, size: Number(r.Size) || 0, removable: r.DriveType === 2,
+      id: r.Serial || '', usb: !!r.Usb, model: r.Model || '',
     }));
 }
 
@@ -152,7 +168,7 @@ function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.se
 
 // Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; back:
 // removed from the card on another computer but still here; del: deleted from this library; foreign: on the card, but never in this library.
-async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, fsType, state, me }) {
+async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, usb, fsType, state, me }) {
   const plan = { copy: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
   const onCard = new Map();
   const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
@@ -201,7 +217,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     for (const [key, f] of onCard) {
       if (keep.has(key)) continue;
       if (downloads && f.full.startsWith(downloads)) continue;   // songs downloaded on the Q2
-      if ((musicOnly || files !== local) && !isMusic(f.name)) continue;   // leave non-music things alone, above all the iPhone app's own
+      if ((musicOnly || usb || files !== local) && !isMusic(f.name)) continue;   // leave non-music things alone, above all the iPhone app's own
       const extra = { key, path: f.full, rel: files.path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs };
       if (files.noTimes) extra.mtimeMs = card.realTime(state, key, f);
       const kind = card.decideExtra(state, key, me);
@@ -275,12 +291,27 @@ async function settle(plan, state, me, on) {
   return true;
 }
 
+// A USB drive, or any disk that isn't a card, may be the wrong one or hold other things: never synced to
+// for the first time without saying so.
+async function firstTime(drive, folder, on) {
+  const where = [drive.label || (LINUX ? drive.root : ''), LINUX ? '' : drive.letter].filter(Boolean).join(', ');
+  const used = drive.size - drive.free;
+  const r = await ask({
+    type: 'question', buttons: ['Use this one', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Q2 Sync',
+    message: `Sync your music to ${drive.kind === 'usb' ? 'this USB drive' : 'this disk'}?`,
+    detail: `${where} · ${fmt(drive.size)}, ${fmt(used)} in use.\n` +
+      (folder ? `Your music goes to its ${folder} folder. Nothing outside it is changed, except for the sync record in .q2sync.` : 'Your music goes to the drive itself, not to a folder. Other files stay as they are.') +
+      '\nQ2 Sync asks this only the first time.',
+  });
+  return r.response === 0;
+}
+
 // ------------------------------------------------------------ copying
-async function removeEmptyDirs(job, files, root, removed) {
+async function removeEmptyDirs(job, files, root, removed, onlyLeft) {
   const dirs = [];
-  if (files === local) await walk(job, files, root, async () => { }, d => dirs.push(d));
+  if (!onlyLeft) await walk(job, files, root, async () => { }, d => dirs.push(d));
   else {
-    // On the iPhone only the folders the removed songs leave empty: the app may have empty ones of its own.
+    // On an iPhone or a USB drive only the folders the removed songs leave empty: others aren't ours.
     const seen = new Set();
     for (const r of removed) for (let d = files.path.dirname(r.path); d.length > root.length; d = files.path.dirname(d)) seen.add(d);
     dirs.push(...seen);
@@ -304,23 +335,24 @@ async function run(opts, previewOnly) {
     if (!drive) {
       const phone = drives.find(d => d.letter === opts.drive && d.phone);
       if (phone || /^(iphone|android):/.test(opts.drive)) return { error: (phone && phone.problem) || `The ${/^iphone/.test(opts.drive) ? 'iPhone' : 'phone'} isn’t connected. Plug it in and try again.` };
-      return { error: 'The SD card isn’t connected. Insert it (or plug in the Q2) and try again.' };
+      return { error: 'The card or USB drive isn’t connected. Insert it (or plug in the Q2) and try again.' };
     }
-    const on = nameOf(drive);
-    if (drive.readOnly && !previewOnly) return { error: 'The card is read-only. Check the lock switch on its adapter, or the card for errors.' };
+    const on = nameOf(drive), usb = drive.kind === 'usb';
+    if (drive.readOnly && !previewOnly) return { error: drive.kind === 'usb' ? 'The USB drive is read-only.' : 'The card is read-only. Check the lock switch on its adapter, or the card for errors.' };
     const folder = card.cardFolder(opts.subFolder);
     const dstRoot = drive.phone ? phones(drive).join(drive.root, folder) : path.join(drive.root, folder);
 
     const withSep = p => (p.endsWith(path.sep) ? p : p + path.sep);
     const a = withSep(srcRoot.toLowerCase()), b = withSep(dstRoot.toLowerCase());
-    if (!drive.phone && (a.startsWith(b) || b.startsWith(a))) return { error: 'The music folder and the card folder overlap.' };
+    if (!drive.phone && (a.startsWith(b) || b.startsWith(a))) return { error: `The music folder and the folder on the ${on} overlap.` };
 
-    saveSettings({ source: opts.source, drive: opts.drive, [drive.phone ? 'phoneFolder' : 'subFolder']: opts.subFolder, musicOnly: opts.musicOnly, mirror: opts.mirror, allDrives: opts.allDrives });
+    saveSettings({ source: opts.source, drive: opts.drive, [drive.phone ? 'phoneFolder' : usb ? 'usbFolder' : 'subFolder']: opts.subFolder, musicOnly: opts.musicOnly, mirror: opts.mirror, allDrives: opts.allDrives });
 
     const { id: me, name } = computer();
     files = await openFiles(drive);
     const state = await card.load(drive.root, files);
-    const plan = await buildPlan({ job, files, on, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
+    if (!drive.phone && !previewOnly && (usb || !drive.removable) && !Object.keys(state.computers).length && !await firstTime(drive, folder, on)) return { cancelled: true };
+    const plan = await buildPlan({ job, files, on, usb, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
     if (!plan) return { cancelled: true };
     if (previewOnly) return { preview: true, summary: summarize(plan, on) };
     if (!await settle(plan, state, me, on)) return { cancelled: true };
@@ -331,6 +363,7 @@ async function run(opts, previewOnly) {
       return { error: `Not enough space on the ${on}. You need about ${fmt(needed)} but only ${fmt(drive.free)} is free.`, summary };
     }
 
+    if (!drive.phone) state.kind = drive.kind;
     state.computers[me] = { name, last: new Date().toISOString() };
     for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me);
     if (!plan.copy.length && !plan.del.length) {
@@ -376,7 +409,7 @@ async function run(opts, previewOnly) {
       const speed = `${fmt(done / (time.totalMs / 1000))}/s on average`;
       summary.notes.unshift(time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
     }
-    if (opts.mirror && !files.lost) await removeEmptyDirs(job, files, dstRoot, plan.del.filter(d => !d.leftover));
+    if (opts.mirror && !files.lost) await removeEmptyDirs(job, files, dstRoot, plan.del.filter(d => !d.leftover), drive.phone || usb);
     try { if (!files.lost) await card.save(drive.root, state, files); } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     if (files.sync) { try { await files.sync(drive.root); } catch (e) { errors.push(`Couldn’t finish writing the ${on}: ${e.message}`); } }
     send('progress', { letter: job.letter, index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
@@ -416,8 +449,8 @@ function fmt(b) {
 let ytmBusy = false;
 function ytmPrepare(letter, force) {
   if (ytmBusy) return Promise.resolve({ error: 'Already updating.' });
-  const drive = driveOf(letter);
-  if (!drive) return Promise.resolve({ error: 'No card chosen.' });
+  const drive = q2CardOf(letter);
+  if (!drive) return Promise.resolve({ error: 'No Q2 card chosen.' });
   ytmBusy = true;
   return new Promise(resolve => {
     let settled = false;
@@ -435,19 +468,19 @@ function ytmPrepare(letter, force) {
 }
 
 async function ytmStatus(letter) {
-  const drive = driveOf(letter);
+  const drive = q2CardOf(letter);
   if (!drive) return { present: false };
   try { return await require('./ytmusic-core').status(drive.root); } catch { return { present: false }; }
 }
 
 async function ytmFix(letter) {
-  const drive = driveOf(letter);
+  const drive = q2CardOf(letter);
   if (!drive) return { error: 'No card selected' };
   try { return await require('./ytmusic-core').fixMisplaced(drive.root); } catch (e) { return { error: e.message }; }
 }
 
 async function ytmInstall(letter) {
-  const drive = driveOf(letter);
+  const drive = q2CardOf(letter);
   if (!drive) return { error: 'no card chosen' };
   if (drive.readOnly) return { error: 'the card is read-only' };
   if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
@@ -530,6 +563,10 @@ else {
         await new Promise(r => setTimeout(r, 1500));
         return !fs.existsSync(letter + '\\');
       } catch { return false; }
+    });
+    ipcMain.handle('set-kind', (_e, letter, kind) => {
+      const d = known.find(x => x.letter === letter);
+      if (d && d.id && !jobs.has(letter) && (kind === 'usb' || kind === 'card')) saveSettings({ kinds: { ...loadSettings().kinds, [d.id]: kind } });
     });
     ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
     ipcMain.handle('mount', async (_e, letter) => {

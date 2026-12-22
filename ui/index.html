@@ -39,7 +39,7 @@
   </div>
 </aside>
 <div class="toolbar linux-only" id="toolbar">
-  <div class="pathbar"><svg viewBox="0 0 16 16" id="pathPhone" class="hidden"><rect x="4" y="1.5" width="8" height="13" rx="2"/><path d="M7 3.4h2"/></svg><svg viewBox="0 0 16 16" id="pathCard"><path d="M4.5 1.8h4.9L12.5 5v8.2a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1zM6 4v2M8 4v2"/></svg><span class="ellipsis" id="pathText"></span></div>
+  <div class="pathbar"><svg viewBox="0 0 16 16" id="pathPhone" class="hidden"><rect x="4" y="1.5" width="8" height="13" rx="2"/><path d="M7 3.4h2"/></svg><svg viewBox="0 0 16 16" id="pathUsb" class="hidden"><rect x="4" y="6" width="8" height="8.5" rx="1.6"/><path d="M5.5 6V1.8h5V6M7.2 3.6v.6M8.8 3.6v.6"/></svg><svg viewBox="0 0 16 16" id="pathCard"><path d="M4.5 1.8h4.9L12.5 5v8.2a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1zM6 4v2M8 4v2"/></svg><span class="ellipsis" id="pathText"></span></div>
   <button class="round" id="toolEject" title="Eject the card" aria-label="Eject the card"><svg viewBox="0 0 16 16"><path d="M8 3 3 9h10L8 3zM3 12h10"/></svg></button>
   <div class="lights">
     <button class="light min" data-action="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 14 14"><path d="M4 7h6"/></svg></button>
@@ -53,6 +53,7 @@
   <section class="card device" id="deviceCard">
     <div class="device-glyph">
       <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 4h16l10 10v28a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" class="sd-body"/><path d="M18 6v8M23 6v8M28 6v8M33 9v5" class="sd-pins"/><rect x="17" y="26" width="18" height="10" rx="2" class="sd-label"/></svg>
+      <svg viewBox="0 0 16 16" id="usbIcon" aria-hidden="true"><rect x="4" y="6" width="8" height="8.5" rx="1.6"/><path d="M5.5 6V1.8h5V6M7.2 3.6v.6M8.8 3.6v.6"/></svg>
       <svg viewBox="0 0 16 16" id="phoneIcon" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="2"/><path d="M7 3.4h2"/></svg>
     </div>
     <div class="device-info">
@@ -63,7 +64,7 @@
       <div class="sub small" id="storageText">&nbsp;</div>
     </div>
     <div class="device-actions">
-      <select id="driveSelect" aria-label="SD card"></select>
+      <select id="driveSelect" aria-label="Device"></select>
       <div class="row-gap">
         <button class="btn subtle icon" id="refreshBtn" title="Refresh">
           <svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12 1.5v3h-3"/></svg>
@@ -131,6 +132,10 @@
       <div class="grow"><div class="label" id="folderLabel">Folder on the card</div><div class="desc" id="folderDesc">Leave empty to use the whole card.</div></div>
       <input type="text" id="subFolder" spellcheck="false" placeholder="Card root">
     </div>
+    <div class="setting hidden" id="kindRow">
+      <div class="grow"><div class="label">Use this drive as</div><div class="desc">A USB drive only gets your music, without the Q2’s options.</div></div>
+      <select id="kind" aria-label="Use this drive as"><option value="card">Q2’s SD card</option><option value="usb">USB drive</option></select>
+    </div>
     <div class="setting hidden" id="phoneAppRow">
       <div class="grow"><div class="label" id="phoneAppLabel">App on the iPhone</div><div class="desc" id="phoneAppDesc">Where the music goes. Only apps that share files over USB are listed.</div></div>
       <select id="phoneApp" aria-label="App on the iPhone"></select>
@@ -144,7 +149,7 @@
       <label class="toggle"><input type="checkbox" id="mirror"><span></span></label>
     </div>
     <div class="setting">
-      <div class="grow"><div class="label">Show all drives</div><div class="desc">Turn on if your card reader shows up as a normal disk.</div></div>
+      <div class="grow"><div class="label">Show all drives</div><div class="desc">For card readers and USB drives that show up as a normal disk.</div></div>
       <label class="toggle"><input type="checkbox" id="allDrives"><span></span></label>
     </div>
     <div class="setting">

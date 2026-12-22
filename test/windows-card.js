@@ -52,7 +52,7 @@ async function sync(c, answers = []) {
   for (const c of ['one', 'two']) for (const n of ['both', 'edit', 'del']) put(c, `Björk/${n}.mp3`, 1000);
   put('one', 'only-one.mp3', 500);
 
-  assert.equal((await sync('one')).title, 'Done');
+  assert.equal((await sync('one', ['Use this one'])).title, 'Done');      // a virtual disk isn't removable: asked, once
   assert.equal(onCard('Björk/both.mp3'), 1000);
   await sync('two', ['Keep them']);
   assert.equal(onCard('only-one.mp3'), 500);
@@ -77,6 +77,15 @@ async function sync(c, answers = []) {
   await page.waitForFunction(() => /^YouTube Music:/.test(document.getElementById('toastText').textContent), null, { timeout: 60000 }).catch(() => { });
   console.log('player:', await page.textContent('#toastText'));
   await page.screenshot({ path: path.join(shots, 'youtube.png') });
+  // The same drive as a USB drive: without the Q2's options, and still remembered the next time
+  console.log('drives:', JSON.stringify(await page.evaluate(() => window.q2.drives(true))));
+  await page.selectOption('#kind', 'usb');
+  await page.waitForFunction(() => document.getElementById('deviceEyebrow').textContent === 'USB drive' && document.getElementById('ytmCard').classList.contains('hidden'), null, { timeout: 15000 });
+  await page.screenshot({ path: path.join(shots, 'usb.png') });
   await app.close();
+  put('one', 'usb.mp3', 700);
+  assert.equal((await sync('one')).title, 'Done');
+  assert.equal(onCard('usb.mp3'), 700);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, '.q2sync', 'state.json'), 'utf8')).kind, 'usb');
   console.log('OK');
 })().catch(e => { console.error(e); process.exit(1); });
