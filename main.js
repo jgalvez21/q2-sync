@@ -164,6 +164,7 @@ async function walk(job, files, root, onFile, onDir, onError) {
   }
 }
 
+const inOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const isMusic = name => MUSIC_EXT.has(path.extname(name).toLowerCase());
 function wanted(name, musicOnly) {
   const n = name.toLowerCase();
@@ -362,6 +363,8 @@ async function run(opts, previewOnly) {
     if (!plan) return { cancelled: true };
     if (previewOnly) return { preview: true, summary: summarize(plan, on) };
     if (!await settle(plan, state, me, on)) return { cancelled: true };
+    // Car stereos play a drive's files in the order they were written, so write them in order
+    plan.copy.sort((x, y) => inOrder.compare(x.rel, y.rel));
     const summary = summarize(plan, on);
 
     const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size');
