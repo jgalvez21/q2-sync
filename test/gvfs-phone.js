@@ -48,7 +48,7 @@ Object.assign(process.env, env, { Q2SYNC_GVFS: at('run/gvfs') });
       let bytes = 0;
       fs.writeFileSync(at('log'), '');
       const t = Date.now();
-      await copyAll({ files, root: d.root, list, part: '.q2part', job, onFile() { }, onBytes(n) { bytes += n; if (job.stopAt && bytes > job.stopAt) { job.cancelled = true; job.stream.destroy(new Error('Stopped')); } },
+      await copyAll({ files, root: d.root, list, part: '.q2part', job, onFile() { }, onBytes(n) { bytes += n; },
         async onDone(c) { done.push(c); if (files.time) await files.time(c.dst); }, onError(c, e) { errors.push(e.message); } });
       const log = fs.readFileSync(at('log'), 'utf8').trim().split('\n');
       return { done: done.length, errors, bytes, secs: (Date.now() - t) / 1000, roots: log.filter(l => l.endsWith('from the top')).length, looked: log.reduce((n, l) => n + (l === 'look' ? 1 : l.startsWith('search ') ? parseInt(l.slice(7), 10) : 0), 0) };
@@ -66,11 +66,15 @@ Object.assign(process.env, env, { Q2SYNC_GVFS: at('run/gvfs') });
     assert.ok(fs.readFileSync(real(songs[1])).equals(fs.readFileSync(songs[1].src)));
 
     const dst = songs[2].dst.replace('.flac', ' 2.flac');       // stopped midway: nothing half copied stays
-    const stopped = await copy([{ ...songs[2], dst }], { stopAt: 2 << 20 });
-    assert.equal(stopped.done, 0);
-    await sleep(3000);
-    const left = real({ dst });
-    assert.ok(!fs.existsSync(left) || fs.statSync(left).size === MB << 20, 'half a song stayed');
+    const long = at('songs', 'long.flac'), size = 200 << 20, job = {};
+    fs.writeFileSync(long, Buffer.alloc(size, 5));
+    let midway;
+    setTimeout(() => { midway = fs.existsSync(real({ dst })); job.cancelled = true; job.stream.destroy(new Error('Stopped')); }, 2500);
+    const stopped = await copy([{ ...songs[2], src: long, size, dst }], job);
+    assert.deepEqual([stopped.done, midway], [0, true]);
+    await sleep(8000);
+    console.log(`Stopped midway: ${fs.existsSync(real({ dst })) ? 'the phone has all of it' : 'nothing stays on the phone'}`);
+    assert.ok(!fs.existsSync(real({ dst })) || fs.statSync(real({ dst })).size === size, 'half a song stayed');
 
     const list = await files.list(path.dirname(songs[1].dst));
     assert.ok(list.every(f => f.file && f.size === MB << 20 && f.mtimeMs > Date.now() - 600000), JSON.stringify(list));
