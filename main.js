@@ -417,6 +417,7 @@ async function run(opts, previewOnly) {
     // Car stereos play a drive's files in the order they were written, so write them in order
     plan.copy.sort((x, y) => inOrder.compare(x.rel, y.rel));
     const summary = summarize(plan, on);
+    if (files.slow) summary.notes.unshift(files.slow);
 
     const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size') - sum(plan.old, 'size');
     if (needed > drive.free - 50 * 1024 * 1024 && plan.copy.length) {
