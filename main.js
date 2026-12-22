@@ -199,7 +199,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     keep.add(key);
     if (fsType === 'FAT32' && st.size >= GB4) { plan.skipped.push(`${rel} — over 4 GB, too big for a FAT32 card`); return; }
     const existing = onCard.get(key);
-    if (existing && files.noTimes) existing.mtimeMs = card.realTime(state, key, existing);
+    if (existing && files.noTimes) existing.mtimeMs = card.realTime(state, key, existing, st);
     const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, freed: existing ? existing.size : 0 };
     switch (card.decide(st, existing, state, key, me, files.inApp)) {
       case 'same': plan.same++; plan.seen.push({ key, card: existing }); break;
@@ -400,7 +400,6 @@ async function run(opts, previewOnly) {
       onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
       onDone: async c => {
         card.noteCopied(state, c.key, c, me);
-        if (files.noTimes) card.noteTime(state, c.key, await files.time(c.dst).catch(() => 0));
         copied++;
         // Now and then, so a card pulled out midway still has a record of most of it
         if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }

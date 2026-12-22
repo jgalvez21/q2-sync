@@ -1,6 +1,9 @@
 // An Android phone on the USB cable, in "File transfer" mode (MTP). Nothing to install on the phone. Linux reads it
 // where GNOME mounts it and writes with gio, as Files does; on Windows wpd.cs asks Windows, as Explorer does.
 // MTP doesn't let us set a song's date, so the sync record remembers the one the phone gave it (noTimes, in main.js).
+// GNOME finds a phone's files by listing every folder on the way, file by file, whenever it's asked for a name it hasn't
+// seen, such as a song that isn't there yet. In a big library that takes much longer than the song, so nothing here asks
+// for one but the copy itself, which can't avoid it (test/gvfs-phone.js counts them).
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -64,8 +67,19 @@ async function listLinux(chosen) {
 
 function openLinux(drive) {
   const fsp = fs.promises;
+  const known = new Set(), whole = new Set();       // folders that are there, and those whose every folder is known
+  let links = null;
+  // Copying into a folder makes GNOME look for the song once, and copying to a name, twice. The song takes its
+  // name on the phone from a link to it.
+  const named = (src, name) => {
+    if (!links) links = fs.mkdtempSync(posix.join(os.tmpdir(), 'q2sync-'));
+    const dir = fs.mkdtempSync(posix.join(links, 'l')), link = posix.join(dir, name);
+    fs.symlinkSync(posix.resolve(src), link);
+    return { link, drop: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  };
   return {
-    path: posix, noTimes: true,
+    // direct: an Android phone removes what arrives incomplete, and GNOME the song it replaces
+    path: posix, noTimes: true, direct: true,
     get lost() { return !fs.existsSync(drive.dir); },
     exists: async p => fs.existsSync(p),
     async list(dir) {
@@ -77,24 +91,35 @@ function openLinux(drive) {
           return f;
         })));
       }
+      for (const f of out) if (f.dir) known.add(posix.join(dir, f.name));
+      known.add(dir); whole.add(dir);
       return out;
     },
-    async time(p) { return (await fsp.stat(p)).mtimeMs; },
-    async mkdir(p) { if (!fs.existsSync(p)) await gio(['mkdir', '-p', p]); },
+    async mkdir(p) {
+      if (known.has(p)) return;
+      const up = posix.dirname(p);
+      if (up.startsWith(drive.root + '/')) await this.mkdir(up);
+      if (whole.has(up) || !fs.existsSync(p)) {
+        try { await gio(['mkdir', p]); whole.add(p); } catch (e) { if (!fs.existsSync(p)) throw e; }
+      }
+      known.add(p);
+    },
     async remove(p) { if (fs.existsSync(p)) await gio(['remove', p]); },
-    removeDir: p => gio(['remove', p]),        // main.js only asks for empty ones
+    removeDir(p) { known.delete(p); whole.delete(p); return gio(['remove', p]); },        // main.js only asks for empty ones
     rename: (a, b) => gio(['rename', a, posix.basename(b)]),
     async setTime() { },
     copyIn(src, dst, onBytes) {
-      const child = spawn('gio', ['copy', '-T', '-p', src, dst], { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
+      const { link, drop } = named(src, posix.basename(dst));
+      const child = spawn('gio', ['copy', '-p', link, posix.dirname(dst)], { env: { ...process.env, LC_ALL: 'C.UTF-8' } });
       let stopped = null, errors = '', told = 0;
       const total = fs.statSync(src).size;
       const upTo = n => { if (n > told) { onBytes(n - told); told = n; } };
       child.stdout.on('data', d => { const n = transferred(String(d), total); if (n) upTo(n); });
       child.stderr.on('data', d => { errors += d; });
       const done = new Promise((resolve, reject) => {
-        child.on('error', reject);
+        child.on('error', e => { drop(); reject(e); });
         child.on('close', code => {
+          drop();
           if (stopped) reject(stopped);
           else if (code === 0) { upTo(total); resolve(); } else reject(new Error(fs.existsSync(drive.dir) ? gioError(errors) || 'gio couldn’t copy it.' : GONE));
         });
@@ -106,7 +131,7 @@ function openLinux(drive) {
       const tmp = posix.join(await fsp.mkdtemp(posix.join(os.tmpdir(), 'q2sync-')), 'record');
       try { await fsp.writeFile(tmp, text); await gio(['copy', '-T', tmp, p]); } finally { await fsp.rm(posix.dirname(tmp), { recursive: true, force: true }); }
     },
-    close() { },
+    close() { if (links) fs.rmSync(links, { recursive: true, force: true }); },
   };
 }
 // gio's progress, 'Transferred 1.2 MB out of 4.0 MB (3 MB/s)', in bytes of total. It's rounded, so never quite all.
@@ -230,8 +255,6 @@ async function openWindows(drive) {
     get lost() { return lost; },
     exists: async p => !!await find(p),
     list: async dir => [...(await read(dir)).values()],
-    // Asked of the phone again: it decides the date
-    async time(p) { const up = posix.dirname(p), id = await idOf(p); folders.delete(up); const e = await find(p); return e && e.id === id ? e.mtimeMs : 0; },
     async mkdir(p) {
       if (await find(p)) return;
       const up = posix.dirname(p), name = posix.basename(p);

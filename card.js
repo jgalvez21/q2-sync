@@ -98,11 +98,16 @@ function noteCopied(state, key, lib, me) {
   state.files[key] = { size: lib.size, mtime: Math.round(lib.mtimeMs), by: me, in: { ...(old && old.in), [me]: 1 } };
   delete state.removed[key];
 }
-// A phone gives a song its own date (android.js): at is that one, for the song dated mtime here.
-function noteTime(state, key, at) { if (at) state.files[key].at = Math.round(at); }
-function realTime(state, key, card) {
+// A phone gives a song its own date (android.js). rec.at is that one, for the song dated rec.mtime here: it's learned
+// the first time the phone is read after copying the song, because asking for it after each song takes long.
+// lib: the library's file. A smaller one on the phone that the record doesn't know is a copy cut short, so its date says nothing.
+function realTime(state, key, card, lib) {
   const rec = state.files[key];
-  return rec && rec.at && rec.size === card.size && sameTime(rec.at, card.mtimeMs) ? rec.mtime : card.mtimeMs;
+  if (rec && rec.size === card.size) {
+    if (!rec.at) rec.at = Math.round(card.mtimeMs);
+    if (sameTime(rec.at, card.mtimeMs)) return rec.mtime;
+  }
+  return lib && card.size < lib.size ? 0 : card.mtimeMs;
 }
 // Already on the card: this library has it too.
 function noteSeen(state, key, card, me) {
@@ -141,4 +146,4 @@ function names(state, ids, me) {
   return [...new Set(ids)].filter(id => id && id !== me).map(id => (state.computers[id] && state.computers[id].name) || 'another computer');
 }
 
-module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteLeftOff, noteTaken, noteTime, realTime, forgetAnswers, names };
+module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteLeftOff, noteTaken, realTime, forgetAnswers, names };

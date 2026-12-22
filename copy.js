@@ -6,6 +6,7 @@
 // written out in batches, one while the next is being copied. A song keeps its temporary name until
 // its batch is on the card, so a card pulled out midway never has a song that only looks complete.
 // Where files.sync is missing (Windows writes cards straight away, iPhone) each file is its own batch.
+// files.direct: no temporary name, because the device removes by itself what arrives incomplete (android.js).
 'use strict';
 
 const BATCH_BYTES = 64 * 1024 * 1024;
@@ -16,6 +17,7 @@ const BATCH_FILES = 200;
 // Returns how long it waited for the card to write, and the total: {waitMs, totalMs}.
 async function copyAll({ files, root, list, part, job, tight = false, onFile, onBytes, onDone, onError }) {
   const batching = !!files.sync && !tight;
+  if (files.direct) part = '';
   const started = Date.now();
   let waitMs = 0;
   let batch = [], bytes = 0, writing = Promise.resolve();
@@ -30,12 +32,14 @@ async function copyAll({ files, root, list, part, job, tight = false, onFile, on
     }
     for (const c of done) {
       try {
-        await files.remove(c.dst);
-        await files.rename(c.dst + part, c.dst);
+        if (part) {
+          await files.remove(c.dst);
+          await files.rename(c.dst + part, c.dst);
+        }
         try { await files.setTime(c.dst, c.mtime); } catch { }
         await onDone(c);
       } catch (e) {
-        try { await files.remove(c.dst + part); } catch { }
+        if (part) { try { await files.remove(c.dst + part); } catch { } }
         onError(c, e);
       }
     }
@@ -59,7 +63,7 @@ async function copyAll({ files, root, list, part, job, tight = false, onFile, on
       job.stream = copy.stream;
       await copy.done;
     } catch (e) {
-      try { await files.remove(c.dst + part); } catch { }
+      if (part) { try { await files.remove(c.dst + part); } catch { } }
       onError(c, e);
       continue;
     }
