@@ -86,8 +86,10 @@ a pretend iPhone (`test/fake-iphone.js`).
 
 Connect the phone, unlock it and choose **File transfer** in its USB notification. The music goes to the
 phone's Music folder, where players find it by themselves. Nothing to install on the phone. Ubuntu Desktop and
-Windows have what this needs: Q2 Sync writes with GNOME's `gio` on Ubuntu, and with Windows Portable Devices on
-Windows (`wpd.cs`, which PowerShell compiles when a phone is looked for). Tested with a pretend phone only.
+Windows have what this needs. On Ubuntu, Q2 Sync talks to the phone's USB itself (`mtp.py`), because GNOME searches
+the phone again for every song; the phone leaves Files during a sync and comes back after it. If that can't be done, it
+copies through GNOME, slower, and Details say why (`Q2SYNC_DIRECT=0` always does it so). On Windows it uses Windows
+Portable Devices (`wpd.cs`, which PowerShell compiles when a phone is looked for), tested with a pretend phone only.
 
 MTP can't set a song's date, so the record also keeps the one the phone gave it.
 
