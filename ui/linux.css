@@ -95,13 +95,28 @@
   display: flex; align-items: center; gap: 8px; font-weight: 600;
   background: var(--control); border: 1px solid var(--control-stroke); border-top-color: var(--edge); border-radius: 17px;
 }
-.lights { display: flex; align-items: center; gap: 10px; margin-left: 16px; }
-.light { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; outline: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
-.light.min { background: #f3af16; }
-.light.max { background: #2db41b; }
-.light.close { background: #ed5b53; }
-.light:hover { filter: brightness(1.15); }
+/* As in macOS 27: a glossy bead, lighter at the top and inside the bottom, with a rim that catches the light above and below */
+.lights { display: flex; align-items: center; gap: 9px; margin-left: 17px; }
+.light {
+  position: relative; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; outline: none;
+  background:
+    radial-gradient(circle at 50% 88%, var(--glow) 24%, transparent 50%),
+    linear-gradient(var(--top), var(--fill) 38%);
+}
+.light::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; padding: 1px;
+  background: linear-gradient(var(--rim), var(--rim-side) 32% 68%, var(--rim));
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.light.close { --fill: #e35c4e; --top: #ea7466; --glow: #df7067; --rim: #ffc2b7; --rim-side: #e66a5c; --glyph: #80170f; }
+.light.min { --fill: #f2ba00; --top: #f0b63a; --glow: #f6d055; --rim: #fbf680; --rim-side: #f5c224; --glyph: #994018; }
+.light.max { --fill: #4fb900; --top: #70c348; --glow: #70c14f; --rim: #baf69a; --rim-side: #5cc01e; --glyph: #41711f; }
+.light svg { position: absolute; inset: 0; width: 14px; height: 14px; opacity: 0; fill: var(--glyph); stroke: var(--glyph); stroke-width: 2; stroke-linecap: round; }
+.light.max svg { stroke: none; }
+.lights:hover .light svg, .light:focus-visible svg { opacity: 1; }
 .light:active { filter: brightness(.8); }
+.light:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
+.inactive .lights:not(:hover) .light { --fill: #595857; --top: #5f5e5d; --glow: #555453; --rim: #b2b2b2; --rim-side: #5e5d5c; }
 .buttons-left .lights { order: -1; flex-direction: row-reverse; margin: 0 14px 0 4px; }
 
 /* Content -------------------------------------------------------- */
