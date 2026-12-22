@@ -1,0 +1,12 @@
+name: Bench
+on: { push: { branches: [usb-speed] } }
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: sudo apt-get install -y exfatprogs dosfstools >/dev/null
+      - run: sudo env "PATH=$PATH" test/bench.sh
