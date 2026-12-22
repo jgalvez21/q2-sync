@@ -54,6 +54,9 @@ jobs:
           npm install --no-save playwright-core@1
           node test/windows-card.js "dist/win-unpacked/Q2 Sync.exe" Q: shots
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test the app putting the Q2's firmware on the exFAT card
+        run: node test/firmware-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
+        timeout-minutes: 5
       - name: Test the app with a pretend iPhone
         run: node test/iphone-app.js "dist/win-unpacked/Q2 Sync.exe" shots
         timeout-minutes: 5
@@ -90,6 +93,16 @@ jobs:
           npm install --no-save playwright-core@1
           sudo chown root dist/linux-unpacked/chrome-sandbox && sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
           xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
+      - name: Test the app putting the Q2's firmware on a card
+        timeout-minutes: 5
+        run: |
+          sudo mkdir -p /mnt/q2card && sudo chown "$USER" /mnt/q2card
+          xvfb-run -a node test/firmware-app.js dist/linux-unpacked/q2-sync shots /mnt/q2card
+      # Only reported: GitHub may be busy for its own machines
+      - name: Check Q2 Pod's real latest release
+        continue-on-error: true
+        run: |
+          node -e "const f = require('./firmware'); (async () => { const r = await f.latest(); console.log(r); console.log('checked', f.check(await f.download(r, {}))); })().catch(e => { console.error(e); process.exit(1); })"
       - uses: actions/upload-artifact@v4
         with:
           name: ubuntu

@@ -16,6 +16,7 @@ to a music app on an **iPhone**.
 - One card, several computers: sync it from Windows and Ubuntu without one undoing the other (see below)
 - Safe copies (temporary `.q2part` file, renamed when complete), free-space check, FAT32 4 GB limit handling
 - Safe **Eject** button
+- **Q2 Pod firmware**: puts the latest update on the card, checked, ready to install on the Q2 (see below)
 - **YouTube Music Premium Audio** for [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic): prepares
   YouTube's player for the card so the Q2 can play 256 kbps AAC (see below)
 
@@ -57,6 +58,24 @@ deleted there) isn't copied again until it changes or you press **Conflict answe
 
 Q2 Sync talks to the iPhone itself (`iphone.js`), without iTunes or libimobiledevice. The tests use
 a pretend iPhone (`test/fake-iphone.js`).
+
+## Q2 Pod firmware
+
+**Q2 Firmware** (a panel in the window on Windows) downloads the latest [Q2 Pod](https://github.com/DiamondBond/q2-pod)
+release and puts it at the card's root as `update.tar`, the name and place the Q2 looks for. Then, on the Q2 with its
+battery charged: **System settings → System Update → TF card update**. Q2 Sync doesn't change the Q2 by itself, and it
+can't tell from the card which version the Q2 runs (**System settings → About** does).
+
+Before the file is ready on the card, all of this must hold, or the card stays as it was:
+
+- the release and its file were published by Q2 Pod's author, and the SHA-256 the author lists in the release's
+  notes is the one GitHub recorded for the file
+- the download has that size and SHA-256
+- it's an update for the Shanling Q2, of that version, with the kernel and system images whole (their MD5s)
+- the copy on the card reads back the same
+
+The panel also checks the copy on the card again each time it shows it. Q2 Pod's releases aren't signed, so nobody
+can detect a change made by someone in control of the author's own GitHub account.
 
 ## YouTube Music (256 kbps)
 

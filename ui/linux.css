@@ -122,9 +122,13 @@
 .linux .stats { gap: 10px; }
 .linux .details ul { font-family: ui-monospace, "Adwaita Mono", "Ubuntu Mono", monospace; }
 
-.linux body[data-view=sync] :is(#ytmCard, .settings),
-.linux body[data-view=youtube] :is(#deviceCard, #sourceCard, #activity, #stats, .settings, #details),
-.linux body[data-view=options] :is(#deviceCard, #sourceCard, #activity, #stats, #ytmCard, #details) { display: none; }
+.linux body[data-view=sync] :is(#ytmCard, #fwCard, .settings),
+.linux body[data-view=youtube] :is(#fwCard, #deviceCard, #sourceCard, #activity, #stats, .settings, #details),
+.linux body[data-view=options] :is(#deviceCard, #sourceCard, #activity, #stats, #ytmCard, #fwCard, #details),
+.linux body[data-view=firmware] :is(#deviceCard, #sourceCard, #stats, #ytmCard, .settings, #details) { display: none; }
+.linux #fwCard { flex-wrap: wrap; padding: 20px; }
+.linux #fwCard .grow { flex-basis: calc(100% - 60px); }
+.linux #fwCard #fwNotesBtn { margin-left: auto; }
 .linux body[data-view=youtube] #ytmCard { flex-wrap: wrap; padding: 20px; }
 .linux body[data-view=youtube] #ytmCard .grow { flex-basis: calc(100% - 60px); }
 .linux body[data-view=youtube] #ytmAutoRow { margin-right: auto; }

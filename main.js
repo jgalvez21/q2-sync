@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const card = require('./card');
 const local = require('./files');
 const iphone = require('./iphone');
+const firmware = require('./firmware');
 const LINUX = process.platform === 'linux';
 const linux = LINUX ? require('./linux') : null;
 const HAS_MICA = process.platform === 'win32' && Number(os.release().split('.')[2] || 0) >= 22000;
@@ -453,6 +454,39 @@ async function ytmInstall(letter) {
   try { return await require('./ytmusic-core').install(drive.root); } catch (e) { return { error: e.message }; } finally { ytmBusy = false; }
 }
 
+// ------------------------------------------------------------ Q2 Pod firmware (firmware.js)
+// What the window shows: the card's update.tar and the latest release, or why that isn't known.
+async function fwStatus(letter) {
+  const drive = driveOf(letter);
+  if (!drive) return { card: null };
+  const [card, latest] = await Promise.all([firmware.onCard(drive.root), firmware.latest().catch(e => ({ error: e.message }))]);
+  if (latest.error) return { card, latest: null, error: latest.error };
+  return { card, latest, ready: !!card && !jobs.has(letter) && await firmware.matches(drive.root, latest) };
+}
+
+// A job like a sync, so the card isn't synced or ejected meanwhile, and Stop works.
+async function fwInstall(letter) {
+  const drive = driveOf(letter);
+  if (!drive) return { error: 'no card chosen' };
+  if (drive.readOnly) return { error: 'the card is read-only' };
+  if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
+  const stop = new AbortController();
+  const job = { letter, cancelled: false, stream: { destroy: () => stop.abort() } };
+  jobs.set(letter, job);
+  try {
+    const release = await firmware.latest();
+    let step = '', started = 0, last = 0;
+    return await firmware.install(drive.root, release, { signal: stop.signal, onProgress: (s, done) => {
+      const now = Date.now();
+      if (s !== step) { step = s; started = now; } else if (now - last < 120 && done < release.size) return;
+      last = now;
+      const secs = (now - started) / 1000, speed = secs > 0.5 ? done / secs : 0;
+      send('progress', { letter, title: s === 'copy' ? 'Copying the update to the card' : 'Downloading the update', file: `Q2 Pod ${release.version}`,
+        done, total: release.size, speed, eta: speed > 0 ? (release.size - done) / speed : null });
+    } });
+  } catch (e) { return job.cancelled ? { cancelled: true } : { error: e.message }; } finally { jobs.delete(letter); }
+}
+
 // ------------------------------------------------------------ window
 function accent() {
   try { const a = systemPreferences.getAccentColor(); if (a) return '#' + a.slice(0, 6); } catch { }
@@ -552,6 +586,9 @@ else {
       else if (action === 'minimize') win.minimize();
       else if (action === 'maximize') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
     });
+    ipcMain.handle('fw-status', (_e, letter) => fwStatus(letter));
+    ipcMain.handle('fw-install', (_e, letter) => fwInstall(letter));
+    ipcMain.handle('fw-notes', async () => { try { await shell.openExternal((await firmware.latest()).notes); } catch { } });
     ipcMain.handle('ytm-install', (_e, letter) => ytmInstall(letter));
     ipcMain.handle('ytm-status', (_e, letter) => ytmStatus(letter));
     ipcMain.handle('ytm-update', (_e, letter, force) => ytmPrepare(letter, force));

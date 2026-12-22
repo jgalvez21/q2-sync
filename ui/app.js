@@ -74,6 +74,7 @@ async function refreshDrives(prefer) {
   }
   if (drives.some(d => d.letter === want)) sel.value = want;
   renderDevice();
+  refreshFw();
   if (!running()) await refreshYtm();
 }
 
@@ -207,6 +208,60 @@ async function updateYtm(force, quiet, letter = $('driveSelect').value) {
   return r;
 }
 
+// ---------------------------------------------------------------- Q2 Pod firmware
+const FW_STEPS = 'On the Q2, with the battery charged: System settings → System Update → TF card update.';
+let fwLatest = null;   // the release the button puts on the card
+async function refreshFw() {
+  const d = chosen(), letter = d && d.letter;
+  const usable = !!d && d.mounted && !d.phone;
+  $('fwCard').classList.toggle('hidden', !usable && !LINUX);
+  if (!usable) {
+    fwLatest = null;
+    $('fwTitle').textContent = 'No card to put the update on';
+    $('fwDesc').textContent = 'Insert your Q2’s microSD card to get the latest Q2 Pod.';
+    $('fwBtn').classList.add('hidden'); $('fwNotesBtn').classList.add('hidden');
+    return;
+  }
+  if (!fwLatest) { $('fwTitle').textContent = 'Looking for the latest Q2 Pod…'; $('fwDesc').textContent = '\u00a0'; $('fwBtn').classList.add('hidden'); $('fwNotesBtn').classList.add('hidden'); }
+  const { card, latest, ready, error } = await window.q2.fwStatus(letter);
+  if (letter !== $('driveSelect').value) return;   // another device was chosen meanwhile
+  fwLatest = latest || null;
+  $('fwBtn').classList.toggle('hidden', !latest && !error);
+  $('fwBtn').classList.toggle('accent', !!latest && !ready);
+  $('fwBtn').textContent = !latest ? 'Try again' : ready ? 'Copy again' : 'Put on card';
+  $('fwNotesBtn').classList.toggle('hidden', !latest);
+  if (!latest) {
+    $('fwTitle').textContent = 'Couldn’t check for the latest Q2 Pod';
+    $('fwDesc').textContent = `${error[0].toUpperCase()}${error.slice(1)}.${card && card.version ? ` The card has the update to ${card.version}.` : ''}`;
+  } else if (ready) {
+    $('fwTitle').textContent = `The update to Q2 Pod ${latest.version} is on the card`;
+    $('fwDesc').textContent = `Eject the card and put it in the Q2. ${FW_STEPS} If About on the Q2 already says ${latest.version}, it’s installed.`;
+  } else {
+    $('fwTitle').textContent = `Q2 Pod ${latest.version} is the latest`;
+    $('fwDesc').textContent = (!card ? '' : card.version === latest.version ? 'The copy on the card is damaged or was changed: don’t install it, replace it. ' : card.version ? `The card has the update to ${card.version}; this replaces it. ` : 'The card’s update.tar isn’t a Q2 update; this replaces it. ')
+      + `Downloads it (${fmt(latest.size)}), checks it’s complete and matches its author’s checksum, and puts it on the card. The Q2 doesn’t change until you install it there.`;
+  }
+  updateButtons();
+}
+
+async function putFirmware() {
+  const device = chosen();
+  if (!fwLatest) { $('fwBtn').classList.add('hidden'); await refreshFw(); return; }
+  if (!device || running()) return;
+  const letter = device.letter, run = runOf(letter);
+  Object.assign(run, { on: true, summary: null, errors: null, status: 'Getting the Q2 Pod update…', act: { title: 'Downloading the update', file: `Q2 Pod ${fwLatest.version}` } });
+  renderDevice();
+  const r = await window.q2.fwInstall(letter);
+  const ok = !r.error && !r.cancelled;
+  Object.assign(run, { on: false,
+    status: ok ? 'Eject the card before unplugging it.' : r.cancelled ? 'Stopped. The card is as it was.' : 'Ready',
+    act: ok ? { title: 'The update is on the card', file: `Q2 Pod ${r.version}: complete, and it matches its author’s checksum.`, pct: 100 } : null });
+  renderDevice();
+  if (r.error) toast(`Couldn’t put the update on the card: ${r.error}.`, true);
+  else if (ok) toast(`Q2 Pod ${r.version} is ready on the card.`);
+  await refreshDrives();
+}
+
 function renderSource() {
   $('sourcePath').textContent = settings.source || 'No folder chosen';
 }
@@ -224,6 +279,7 @@ function updateButtons() {
   $('ytmBtn').disabled = on || !hasDrive;
   $('ytmFixBtn').disabled = on || !hasDrive;
   $('ytmInstallBtn').disabled = on || !hasDrive;
+  $('fwBtn').disabled = on || !hasDrive;
   $('forgetBtn').disabled = on || !hasDrive;
   if (LINUX) { $('toolEject').disabled = on || !hasDrive || isPhone(); $('sideRefresh').disabled = on; }
 }
@@ -326,14 +382,14 @@ window.q2.on('progress', p => {
   const bits = [`${fmt(p.done)} of ${fmt(p.total)}`];
   if (p.speed) bits.push(fmt(p.speed) + '/s');
   const eta = fmtTime(p.eta); if (eta && p.done < p.total) bits.push(eta);
-  run.act = { title: p.count ? `Copying ${p.index.toLocaleString()} of ${p.count.toLocaleString()}` : 'Syncing', file: p.file, meta: bits.join(' · '), pct: p.total ? (p.done / p.total) * 100 : 0 };
-  run.status = 'Syncing… you can keep using your PC.';
+  run.act = { title: p.title ? p.title : p.count ? `Copying ${p.index.toLocaleString()} of ${p.count.toLocaleString()}` : 'Syncing', file: p.file, meta: bits.join(' · '), pct: p.total ? (p.done / p.total) * 100 : 0 };
+  if (!p.title) run.status = 'Syncing… you can keep using your PC.';
   if (run === current()) renderRun();
 });
 window.q2.on('drives-changed', () => refreshDrives());
 
 $('phoneApp').addEventListener('change', () => { settings.phoneApp = $('phoneApp').value; persist(); refreshDrives(); });
-$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); });
+$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshYtm(); refreshFw(); });
 $('refreshBtn').addEventListener('click', () => refreshDrives());
 $('allDrives').addEventListener('change', () => { persist(); refreshDrives(); });
 for (const id of ['musicOnly', 'mirror']) $(id).addEventListener('change', () => { persist(); clearResults(); });
@@ -367,6 +423,8 @@ $('ytmInstallBtn').addEventListener('click', async () => {
   setStatus(`YouTube Music ${r.version} is on the card.`);
   await updateYtm(false, true);
 });
+$('fwBtn').addEventListener('click', putFirmware);
+$('fwNotesBtn').addEventListener('click', () => window.q2.fwNotes());
 $('ytmAuto').addEventListener('change', () => { settings.ytmAuto = $('ytmAuto').checked; window.q2.saveSettings(settings); });
 $('forgetBtn').addEventListener('click', async () => {
   const r = await window.q2.forgetAnswers($('driveSelect').value);

@@ -23,6 +23,7 @@
       "preload.js",
       "linux.js",
       "card.js",
+      "firmware.js",
       "files.js",
       "iphone.js",
       "plist.js",

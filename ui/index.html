@@ -28,6 +28,7 @@
   <nav id="nav">
     <button class="side-item" data-view="sync"><svg viewBox="0 0 16 16"><path d="M2.5 8a5.5 5.5 0 0 1 9.4-3.9M13.5 8a5.5 5.5 0 0 1-9.4 3.9M12 1.5v3h-3M4 14.5v-3h3"/></svg>Sync</button>
     <button class="side-item" data-view="youtube"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.6 5.6v4.8L10.6 8z"/></svg>YouTube Music</button>
+    <button class="side-item" data-view="firmware"><svg viewBox="0 0 16 16"><path d="M8 2v7.5M4.8 6.5 8 9.7l3.2-3.2M2.5 11v2.5h11V11"/></svg>Q2 Firmware</button>
     <button class="side-item" data-view="options"><svg viewBox="0 0 16 16"><path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14"/><circle cx="10.5" cy="4.5" r="1.8"/><circle cx="5.5" cy="11.5" r="1.8"/></svg>Options</button>
   </nav>
   <div class="side-heading">Devices</div>
@@ -104,6 +105,20 @@
     <button class="btn" id="ytmBtn">Update</button>
     <button class="btn accent hidden" id="ytmFixBtn">Move it</button>
     <button class="btn accent hidden" id="ytmInstallBtn">Install</button>
+  </section>
+
+  <!-- Q2 Pod's latest firmware, put on the card for the Q2 to install -->
+  <section class="card library hidden" id="fwCard">
+    <div class="tile-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.8l4.5 4.5 4.5-4.5M4 16v4h16v-4"/></svg>
+    </div>
+    <div class="grow">
+      <div class="eyebrow">Q2 Pod firmware</div>
+      <div class="path" id="fwTitle">&nbsp;</div>
+      <div class="desc" id="fwDesc">&nbsp;</div>
+    </div>
+    <button class="btn" id="fwNotesBtn">What’s new</button>
+    <button class="btn accent" id="fwBtn">Put on card</button>
   </section>
 
   <!-- Progress -->
