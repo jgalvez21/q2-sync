@@ -444,6 +444,9 @@ function startLinux(init) {
   showView('sync');
   for (const b of document.querySelectorAll('#nav .side-item')) b.addEventListener('click', () => showView(b.dataset.view));
   for (const b of document.querySelectorAll('.light')) b.addEventListener('click', () => window.q2.windowButton(b.dataset.action));
+  // The window's buttons turn grey while another window is in use
+  const active = () => document.body.classList.toggle('inactive', !document.hasFocus());
+  window.addEventListener('focus', active); window.addEventListener('blur', active);
   window.q2.on('maximized', on => document.body.classList.toggle('maximized', on));
   $('sideRefresh').addEventListener('click', () => refreshDrives());
   $('toolEject').addEventListener('click', ejectOrMount);

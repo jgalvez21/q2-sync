@@ -86,6 +86,11 @@ jobs:
         run: npm ci
       - name: Test
         run: npm test
+      - name: Copy to a slow exFAT card
+        timeout-minutes: 6
+        run: |
+          sudo apt-get install -y exfatprogs >/dev/null
+          sudo env "PATH=$PATH" test/slow-card.sh
       - name: Build
         run: npm run dist:linux
       - name: Test the app with a pretend iPhone and Android phone
