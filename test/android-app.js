@@ -99,6 +99,16 @@ const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdi
   await page.screenshot({ path: path.join(shots, 'android-charging.png') });
   fs.renameSync(away, store);
   await page.waitForFunction(() => !document.getElementById('syncBtn').disabled, null, { timeout: 15000 });
+  // An error stays in the window, and can be copied
+  fs.renameSync(lib('one'), lib('one') + '-gone');
+  await page.click('#syncBtn');
+  await page.waitForFunction(() => /^Couldn’t sync/.test(document.getElementById('actTitle').textContent), null, { timeout: 15000 });
+  assert.match(await page.textContent('#detailList .warn'), /Music folder not found/);
+  await page.screenshot({ path: path.join(shots, 'android-error.png') });
+  await page.click('#copyReport');
+  await page.waitForFunction(() => /copied/.test(document.getElementById('toastText').textContent), null, { timeout: 5000 });
+  const report = await app.evaluate(({ clipboard }) => clipboard.readText());
+  assert.match(report, /^Q2 Sync \d[^]*Couldn’t sync[^]*Music folder not found/);
   await app.close();
   console.log('OK');
   process.exit(0);

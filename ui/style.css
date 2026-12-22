@@ -191,7 +191,8 @@ input[type=text]:focus, select:focus { border-bottom: 2px solid var(--accent); }
 .details li.add::before { content: "+  "; color: var(--ok); }
 .details li.del::before { content: "−  "; color: var(--danger); }
 .details li.note::before { content: "≠  "; }
-.details li.warn { color: var(--danger); }
+.details li.warn { color: var(--danger); white-space: normal; }
+.details .btn { margin-top: 10px; }
 
 /* Footer --------------------------------------------------------- */
 .actions {

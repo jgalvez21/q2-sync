@@ -1,7 +1,7 @@
 // Ubuntu mounts FAT32 so that closing each file takes 0.1 s, on one of these threads. With the usual 4,
 // small files (covers, lyrics) wait for them; with 16 they copy about 4 times faster.
 if (process.platform === 'linux') process.env.UV_THREADPOOL_SIZE = '16';
-const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, utilityProcess } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences, nativeTheme, utilityProcess, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -672,6 +672,14 @@ else {
     });
     ipcMain.handle('preview', (_e, opts) => run(opts, true));
     ipcMain.handle('sync', (_e, opts) => run(opts, false));
+    // What went wrong, to paste somewhere: the window's text, the versions and, on Linux, the last lines about the phone's USB
+    ipcMain.handle('copy-report', (_e, text) => {
+      let usb = '';
+      if (LINUX) try { usb = fs.readFileSync(path.join(app.getPath('home'), '.cache/q2-sync-phone.log'), 'utf8').trim().split('\n').slice(-15).join('\n'); } catch { }
+      const report = [`Q2 Sync ${app.getVersion()}, ${process.platform} ${os.release()}, ${new Date().toISOString()}`, String(text), usb && `Phone's USB:\n${usb}`].filter(Boolean).join('\n\n');
+      clipboard.writeText(report);
+      return report;
+    });
     ipcMain.handle('cancel', (_e, letter) => { const job = jobs.get(letter); if (!job) return; job.cancelled = true; if (job.convert) job.convert.stop(); if (job.stream) job.stream.destroy(new Error('Stopped')); });
     ipcMain.handle('eject', async (_e, letter) => {
       if (jobs.has(letter) || ytmBusy) return false;

@@ -20,7 +20,7 @@ ANSWERS = {0x2009: ('0x80070490', 'Element not found.'), 0x200C: ('0x80070070', 
 # ---- the USB device, through the kernel's usbfs
 class Bulk(ctypes.Structure): _fields_ = [('ep', ctypes.c_uint), ('len', ctypes.c_uint), ('timeout', ctypes.c_uint), ('data', ctypes.c_void_p)]
 def code(way, n, size): return way << 30 | size << 16 | ord('U') << 8 | n
-BULK, CLEAR_HALT, CLAIM, RELEASE, RESET = code(3, 2, ctypes.sizeof(Bulk)), code(2, 21, 4), code(2, 15, 4), code(2, 16, 4), code(0, 20, 0)
+BULK, CLEAR_HALT, CLAIM, RELEASE = code(3, 2, ctypes.sizeof(Bulk)), code(2, 21, 4), code(2, 15, 4), code(2, 16, 4)
 SYS = '/sys/bus/usb/devices'
 def read(*parts):
     try:
@@ -78,9 +78,6 @@ class Usb:
         try:
             for _ in range(2000): self.read(200)
         except OSError: pass
-    def reset(self):
-        try: fcntl.ioctl(self.fd, RESET, 0)
-        except OSError: pass
     # What the phone says on its own (new files…) isn't needed, but it may wait for someone to take it
     def listen(self):
         heard = ctypes.create_string_buffer(1024)
@@ -111,7 +108,7 @@ class Cable:
         if not data: raise OSError(errno.ENODEV, 'gone')
         return data
     def unstall(self): pass
-    drain = reset = unstall
+    drain = unstall
     def close(self): self.s.close()
 
 # ---- MTP
@@ -263,8 +260,8 @@ def log(what):
         with open(os.path.expanduser('~/.cache/q2-sync-phone.log'), 'a') as f: f.write(time.strftime('%F %T ') + what + '\n')
     except OSError: pass
 
-# Asked to let go of the phone (unmount), GNOME resets its USB, and a phone may then leave File transfer mode. When its
-# program for this phone just ends, the phone doesn't notice.
+# Asked to let go of the phone (unmount), GNOME resets its USB. A real OnePlus then went down to USB 2
+# or left File transfer mode, so nothing here resets it. When GNOME's program just ends, the phone doesn't notice.
 def take(node):
     ended = 0
     for pid in filter(str.isdigit, os.listdir('/proc')):
@@ -276,7 +273,7 @@ def take(node):
     if ended: log('ended GNOME’s program'); time.sleep(.3)
 
 def connect(serial, address):
-    pretend, until, tries = os.environ.get('Q2SYNC_MTP'), time.monotonic() + 25, 0
+    pretend, until, tries = os.environ.get('Q2SYNC_MTP'), time.monotonic() + 12, 0
     log('--- connecting')
     while True:
         usb = None; tries += 1
@@ -291,11 +288,9 @@ def connect(serial, address):
             raise lost('The phone shows no storage.')
         except (OSError, Failed) as e:
             log('try %d: %s' % (tries, e))
-            if usb and tries == 3: log('resetting the USB'); usb.reset()
             if usb: usb.close()
             if isinstance(e, OSError) and e.errno in (errno.EACCES, errno.EPERM): raise lost('Linux doesn’t let Q2 Sync use the phone’s USB.')
             if time.monotonic() > until or pretend: raise lost(str(e))
-            if address and tries > 3: gio('mount', '-u', address)       # whatever still holds it
             time.sleep(1)
 
 def main():
@@ -307,12 +302,13 @@ def main():
             if name == 'stop': continue         # a song always gets to its end: cut, it may leave the phone waiting
             try:
                 if name == 'open': usb, phone = connect(serial, address)
+                elif not phone: raise lost('Not connected.')
                 elif name not in ('list', 'mkdir', 'put', 'get', 'rename', 'delete'): raise Failed('0x80004001', 'Not known.')
                 else:
                     for f in getattr(phone, name)(*a) or []: say(*f)
                 say('OK')
             except Failed as e: log('%s: %s' % (name, e)); say('ERR', e.code, e)
-            except OSError as e: log('%s: %s' % (name, e)); say('ERR', '0x80004005', e.strerror or e)
+            except (OSError, ValueError, IndexError, KeyError, TypeError, struct.error) as e: log('%s: %r' % (name, e)); say('ERR', '0x80004005', getattr(e, 'strerror', None) or repr(e))
     finally:
         if phone: phone.close(); usb.close()
         if address: log('GNOME has it back' if gio('mount', address) else 'GNOME couldn’t take it back')

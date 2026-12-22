@@ -340,14 +340,17 @@ function renderRun() {
 
 let shownDetails = null;
 function showDetails(s, errors) {
-  if (shownDetails === s) return;
-  shownDetails = s;
+  if (shownDetails === (s || errors)) return;
+  shownDetails = s || errors;
   const ul = $('detailList');
   ul.innerHTML = '';
   $('details').classList.add('hidden');
-  if (!s || !errors) return;
+  if (!errors) return;
   const add = (cls, text) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; li.title = text; ul.appendChild(li); };
   errors.forEach(e => add('warn', e));
+  $('details').classList.toggle('hidden', !errors.length);
+  $('details').open = errors.length > 0;
+  if (!s) return;
   (s.skipped || []).forEach(e => add('warn', e));
   (s.notes || []).forEach(e => add('note', e));
   s.copyList.forEach(f => add('add', f));
@@ -372,7 +375,8 @@ async function go(previewOnly) {
   renderDevice();
   const r = await (previewOnly ? window.q2.preview(opts) : window.q2.sync(opts));
 
-  if (r.error) { end('Ready', { act: null, summary: r.summary || null }); tell(r.error, true); return; }
+  // It stays in the window: the message below goes away
+  if (r.error) { end('Ready', { act: { title: previewOnly ? 'Couldn’t compare' : 'Couldn’t sync', file: r.error, pct: 0 }, summary: r.summary || null, errors: [r.error] }); tell(r.error, true); return; }
   if (r.cancelled) { end('Cancelled. Nothing else was changed.', { act: null }); return; }
   const s = r.summary, results = { summary: s, errors: r.errors || [] };
 
@@ -415,6 +419,11 @@ window.q2.on('progress', p => {
   run.act = { title: p.title ? p.title : p.count ? `Copying ${p.index.toLocaleString()} of ${p.count.toLocaleString()}` : 'Syncing', file: p.file, meta: bits.join(' · '), pct: p.total ? (p.done / p.total) * 100 : 0 };
   if (!p.title) run.status = 'Syncing… you can keep using your PC.';
   if (run === current()) renderRun();
+});
+$('copyReport').addEventListener('click', async () => {
+  const lines = [$('actTitle').textContent, $('actFile').textContent, ...[...document.querySelectorAll('#detailList .warn, #detailList .note')].map(li => li.textContent)];
+  await window.q2.copyReport(`${cardLabel(chosen())}: ${[...new Set(lines)].join('\n')}`);
+  toast('Details copied.');
 });
 window.q2.on('drives-changed', () => refreshDrives());
 

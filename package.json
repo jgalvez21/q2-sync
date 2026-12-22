@@ -1,6 +1,6 @@
 {
   "name": "q2-sync",
-  "version": "1.6.0-beta.3",
+  "version": "1.6.0-beta.4",
   "description": "Sync your music library to the Shanling Q2 SD card",
   "main": "main.js",
   "author": "jgalvez21",
