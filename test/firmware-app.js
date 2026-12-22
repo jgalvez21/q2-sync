@@ -60,7 +60,10 @@ const update = path.join(root, 'update.tar');
   const left = () => fs.readdirSync(root).filter(n => /update/.test(n));
 
   await page.evaluate(() => document.getElementById('allDrives').click());
-  await page.waitForFunction(l => document.getElementById('driveSelect').value === l, WIN ? card : 'TEST-CARD', { timeout: 30000 });
+  // Other disks may be listed with it (GitHub's Windows has a D:)
+  const letter = WIN ? card : 'TEST-CARD';
+  await page.waitForFunction(l => [...document.querySelectorAll('#driveSelect option')].some(o => o.value === l), letter, { timeout: 30000 });
+  await page.evaluate(l => { const s = document.getElementById('driveSelect'); s.value = l; s.dispatchEvent(new Event('change')); }, letter);
   if (!WIN) await page.click('#nav [data-view=firmware]');
 
   await title('Couldn’t check');
