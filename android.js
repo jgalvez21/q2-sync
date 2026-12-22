@@ -78,9 +78,10 @@ async function listLinux(chosen) {
 
 // Straight to the phone's USB with mtp.py, several times faster. GNOME can't use the phone meanwhile, and gets it back
 // afterwards. If anything prevents it, through GNOME as before.
+// Off for now, unless Q2SYNC_DIRECT is set: it fails on a real OnePlus 7 Pro (2026-12-22).
 async function openLinux(drive) {
   const name = posix.basename(drive.dir);
-  if ((!drive.serial && !process.env.Q2SYNC_MTP) || refused.has(name)) return openGnome(drive);
+  if ((!(drive.serial && process.env.Q2SYNC_DIRECT) && !process.env.Q2SYNC_MTP) || refused.has(name)) return openGnome(drive);
   await returning;
   const file = path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked');
   direct.set(name, { ...drive });
