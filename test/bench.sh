@@ -13,7 +13,7 @@ for speed in "100 1000000" "30 4000000"; do set -- $speed
   for d in /dev/q2$i "/dev/nullb$(cat $n/index)"; do [ -b "$d" ] && dev=$d && break; done
   if [ $fs = vfat ]; then mkfs.vfat -F 32 $dev >/dev/null; mount -t vfat -o flush,utf8,shortname=mixed $dev $card; else mkfs.exfat $dev >/dev/null; mount -t exfat $dev $card; fi
   echo "== $fs, $1 MB/s"
-  node "$(dirname "$0")/bench.js" "$card"
+  for t in 4 16 32; do echo "threads $t"; UV_THREADPOOL_SIZE=$t node "$(dirname "$0")/bench.js" "$card" $t; done
   umount $card; echo 0 > $n/power; rmdir $n
  done
 done
