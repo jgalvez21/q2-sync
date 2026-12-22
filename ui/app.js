@@ -61,9 +61,13 @@ function toast(text, isError) {
 }
 
 // ---------------------------------------------------------------- drives
+let looks = 0;
 async function refreshDrives(prefer) {
+  const turn = ++looks;
+  const found = await window.q2.drives($('allDrives').checked);
+  if (turn !== looks) return;      // a newer look, maybe with other settings, is on its way
   const was = drives;
-  drives = await window.q2.drives($('allDrives').checked);
+  drives = found;
   // One being synced stays, even just unplugged: the sync says what happened.
   for (const d of was) if (runOf(d.letter).on && !drives.some(x => x.letter === d.letter)) drives.push(d);
   const want = prefer || $('driveSelect').value || settings.drive;   // only now: it can be changed during the wait

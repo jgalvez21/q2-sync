@@ -71,16 +71,18 @@ function powershell(script) {
 
 // The drives the window shows. letter names a drive between here and the window (E: on Windows, the
 // file system's id on Linux), root is where its files are (E:\ or /media/you/CARD).
-let known = [];
+let known = [], listing = 0;
 async function listDrives(all) {
+  const turn = ++listing;
   const { kinds, phoneApp, phoneStorage } = loadSettings();
   const [cards, iphones, androids] = await Promise.all([
     (LINUX ? linux.listDrives(all) : windowsDrives(all).then(l => l.map(d => ({ ...d, root: d.letter + '\\', mounted: true })))),
     iphone.listDrives(phoneApp), android.listDrives(phoneStorage)].map(p => p.catch(() => [])));
   for (const c of cards) c.kind = await kindOf(c, c.id && kinds[c.id]);
   cards.sort((a, b) => (a.kind === 'usb') - (b.kind === 'usb'));      // the Q2's card is the one shown first
-  known = [...cards, ...iphones, ...androids];
-  return known;
+  const found = [...cards, ...iphones, ...androids];
+  if (turn === listing) known = found;      // a slow look started earlier mustn't undo a newer one
+  return found;
 }
 const deviceOf = letter => known.find(d => d.letter === letter && d.mounted);
 const driveOf = letter => { const d = deviceOf(letter); return d && !d.phone ? d : undefined; };

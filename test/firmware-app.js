@@ -29,8 +29,9 @@ const update = path.join(root, 'update.tar');
   fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ source: work, ytmAuto: false }));
   const env = { ...process.env };
   if (!WIN) {   // a card for lsblk to show; not removable, so it isn't listed before the pretend GitHub is in place
+    // The first look is slow, as Windows' is: it mustn't undo the one that finds the card
     const tree = { blockdevices: [{ name: 'sdz', path: '/dev/sdz', type: 'disk', size: 1e9, rm: false, children: [{ name: 'sdz1', path: '/dev/sdz1', type: 'part', size: 1e9, fstype: 'exfat', label: 'Q2', uuid: 'TEST-CARD', mountpoints: [root] }] }] };
-    fs.writeFileSync(path.join(work, 'lsblk'), `#!/bin/sh\necho '${JSON.stringify(tree)}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(work, 'lsblk'), `#!/bin/sh\n[ -e '${work}/looked' ] || { touch '${work}/looked'; sleep 3; }\necho '${JSON.stringify(tree)}'\n`, { mode: 0o755 });
     env.PATH = work + ':' + env.PATH;
   }
   const app = await _electron.launch({ executablePath: exe, args: [`--user-data-dir=${cfg}`, ...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : [])], env });
@@ -54,7 +55,8 @@ const update = path.join(root, 'update.tar');
     };
   }, { version, release: release(version, tar) });
   const pretend = o => app.evaluate((_e, x) => Object.assign(global.pretend, x), o);
-  const title = t => page.waitForFunction(x => document.getElementById('fwTitle').textContent.includes(x), t, { timeout: 30000 });
+  const title = t => page.waitForFunction(x => document.getElementById('fwTitle').textContent.includes(x), t, { timeout: 30000 })
+    .catch(async e => { console.error(`wanted "${t}":`, await page.evaluate(() => ['fwTitle', 'fwDesc', 'driveSelect', 'status', 'toastText'].map(i => document.getElementById(i).value || document.getElementById(i).textContent))); throw e; });
   const idle = () => page.waitForFunction(() => document.getElementById('stopBtn').classList.contains('hidden'), null, { timeout: 60000 });
   const shot = async n => { await page.waitForTimeout(300); await page.locator('#fwCard').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `firmware-${n}.png`) }); };
   const left = () => fs.readdirSync(root).filter(n => /update/.test(n));
