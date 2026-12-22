@@ -30,6 +30,7 @@
       "kind.js",
       "android.js",
       "wpd.cs",
+      "mtp.py",
       "plist.js",
       "ytmusic-core.js",
       "ytmusic-job.js",
@@ -39,7 +40,8 @@
       "build/icon.png"
     ],
     "asarUnpack": [
-      "wpd.cs"
+      "wpd.cs",
+      "mtp.py"
     ],
     "afterPack": "./build/afterPack.js",
     "win": {
@@ -108,7 +110,8 @@
         "libuuid1",
         "libsecret-1-0",
         "libasound2t64 | libasound2",
-        "libgbm1"
+        "libgbm1",
+        "python3"
       ],
       "recommends": [
         "udisks2",

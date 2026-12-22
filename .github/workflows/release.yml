@@ -100,6 +100,9 @@ jobs:
         run: |
           sudo apt-get update >/dev/null && sudo apt-get install -y gvfs-daemons gvfs-backends gvfs-fuse libglib2.0-bin libmtp-dev dbus-x11 >/dev/null
           dbus-run-session node test/gvfs-phone.js
+      - name: Copy to a pretend Android phone on a pretend USB port, with and without GNOME
+        timeout-minutes: 8
+        run: sudo env "PATH=$PATH" test/usb-phone.sh
       - name: Build
         run: npm run dist:linux
       - name: Test the app with a pretend iPhone and Android phone
