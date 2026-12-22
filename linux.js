@@ -34,6 +34,7 @@ function parseBlockDevices(tree, all) {
       cards.push({
         letter: p.uuid || p.path, dev: p.path, root, mounted: !!root, label: p.label || '',
         fs: FS_NAMES[p.fstype] || p.fstype, size: Number(p.size) || 0, free: 0, removable, readOnly: !!p.ro,
+        id: p.uuid || '', usb: disk.tran === 'usb', model: [disk.vendor, disk.model].map(s => (s || '').trim()).filter(Boolean).join(' '),
       });
     }
   }
@@ -41,7 +42,7 @@ function parseBlockDevices(tree, all) {
 }
 
 async function listDrives(all) {
-  const out = await run('lsblk', ['-J', '-b', '-o', 'NAME,PATH,TYPE,SIZE,RM,RO,FSTYPE,LABEL,UUID,PARTTYPENAME,MOUNTPOINTS']);
+  const out = await run('lsblk', ['-J', '-b', '-o', 'NAME,PATH,TYPE,SIZE,RM,RO,FSTYPE,LABEL,UUID,PARTTYPENAME,MOUNTPOINTS,TRAN,VENDOR,MODEL']);
   const cards = parseBlockDevices(JSON.parse(out), all);
   for (const c of cards) {
     if (!c.mounted) continue;

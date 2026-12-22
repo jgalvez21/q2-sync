@@ -104,6 +104,11 @@ const update = path.join(root, 'update.tar');
   await page.click('#fwBtn');
   await title('is on the card');
   assert.ok(fs.readFileSync(update).equals(tar));
+
+  // A USB drive isn't the Q2's card: no update there
+  await page.evaluate(async () => { const d = chosen(); await window.q2.setKind(d.letter, 'usb'); await refreshDrives(); });
+  await page.waitForFunction(() => document.getElementById('fwBtn').classList.contains('hidden'));
+  assert.match((await page.evaluate(() => window.q2.fwInstall(chosen().letter))).error, /no card/);
   await app.close();
   console.log('OK');
   process.exit(0);

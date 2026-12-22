@@ -27,6 +27,7 @@
       "copy.js",
       "files.js",
       "iphone.js",
+      "kind.js",
       "android.js",
       "wpd.cs",
       "plist.js",

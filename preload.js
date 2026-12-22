@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('q2', {
   fwInstall: letter => ipcRenderer.invoke('fw-install', letter),
   fwNotes: () => ipcRenderer.invoke('fw-notes'),
   mount: letter => ipcRenderer.invoke('mount', letter),
+  setKind: (letter, kind) => ipcRenderer.invoke('set-kind', letter, kind),
   forgetAnswers: letter => ipcRenderer.invoke('forget-answers', letter),
   windowButton: action => ipcRenderer.invoke('window-button', action),
   answer: n => ipcRenderer.send('answer', n),
