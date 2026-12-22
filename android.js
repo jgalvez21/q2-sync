@@ -28,16 +28,23 @@ function gio(args, timeout = 60000) {
 // 'gio: /run/…/a.mp3: No space left' -> 'No space left'
 const gioError = text => String(text).trim().split('\n').pop().replace(/^gio: (.*: )?/, '');
 
-// The phones the USB port sees by these makers, mounted or not: [{serial, name}]. Google (and many others), OnePlus,
+// The phones the USB port sees by these makers, mounted or not: [{serial, name, host, plug, mtp}]. host: what GNOME calls
+// it (udev's ID_SERIAL). plug: another each time it's plugged in. mtp: in File transfer mode. Google (and many others), OnePlus,
 // Oppo and Realme, Xiaomi, Motorola, Samsung's phones, Sony, Huawei, Nothing and Fairphone.
 const MAKERS = /^(18d1|2a70|22d9|2717|22b8|04e8:68|0fce|12d1:10|2b4c|2ae5|2970)/;
-function onUsb(dir = '/sys/bus/usb/devices') {
+function onUsb(dir = process.env.Q2SYNC_USB || '/sys/bus/usb/devices') {
   const read = (d, f) => { try { return fs.readFileSync(posix.join(dir, d, f), 'utf8').trim(); } catch { return ''; } };
   let names;
   try { names = fs.readdirSync(dir); } catch { return []; }
   return names.filter(d => MAKERS.test(`${read(d, 'idVendor')}:${read(d, 'idProduct')}`))
-    .map(d => ({ serial: read(d, 'serial'), name: read(d, 'product') || 'Android phone' })).filter(p => p.serial);
+    .map(d => ({
+      serial: read(d, 'serial'), name: read(d, 'product') || 'Android phone', plug: `${d}-${read(d, 'devnum')}`,
+      host: [read(d, 'manufacturer') || read(d, 'idVendor'), read(d, 'product') || read(d, 'idProduct'), read(d, 'serial')]
+        .map(s => s.replace(/\s+/g, '_').replace(/[^\w#+.:=@-]/g, '_')).join('_'),
+      mtp: names.some(i => i.startsWith(d + ':') && (read(i, 'bInterfaceClass') + read(i, 'bInterfaceSubClass') === '0601' || read(i, 'interface') === 'MTP')),
+    })).filter(p => p.serial);
 }
+const directly = () => process.env.Q2SYNC_DIRECT !== '0';
 // direct: those Q2 Sync took from GNOME for a sync (openDirect), as they were
 const direct = new Map(), refused = new Set();
 let returning = Promise.resolve();        // the last one, on its way back to GNOME
@@ -49,6 +56,56 @@ const mounts = () => {
 // 'mtp:host=OnePlus_GM1917_1a2b3c' has the serial in it, with _ for what a name can't hold
 const same = (mount, usb) => decodeURIComponent(mount).includes(usb.serial.replace(/[^\w.-]/g, '_'));
 
+// GNOME doesn't always open a phone that's plugged in: a real one stayed closed after a sync was cut. So Q2 Sync asks it
+// to, and if it won't, looks at the phone's storages itself with mtp.py; that's enough to sync straight to it.
+const looks = new Map();        // plug -> { busy, stores, until: not tried again before }
+function look(u) {
+  const known = looks.get(u.plug);
+  if (known && (known.busy || known.stores || Date.now() < known.until)) return known;
+  const l = { busy: true };
+  looks.set(u.plug, l);
+  (async () => {
+    const dir = posix.join(mountDir(), `mtp:host=${u.host}`), opened = () => mounts().some(m => same(m, u));
+    await returning;
+    await gio(['mount', `mtp://${encodeURIComponent(u.host)}/`], 20000).catch(() => { });
+    for (let i = 0; i < 8 && !opened(); i++) await new Promise(r => setTimeout(r, 500));      // it may be opening it already
+    if (opened() || !directly()) return;
+    const w = mtp([u.serial, '']);
+    try {
+      await w.ask(['open', '', 'look']);
+      const found = entries(await w.ask(['list', 'DEVICE']));
+      if (found.length) l.stores = found;
+      l.dir = dir;
+    } finally { w.end(); await w.closed; }
+  })().catch(() => { }).finally(() => { l.busy = false; l.until = Date.now() + 10000; });
+  return l;
+}
+function unopened(u, chosen) {
+  const d = Object.assign(blank(u.host, u.name), { serial: u.serial });
+  const l = u.mtp ? look(u) : {};
+  if (!l.stores) return Object.assign(d, { problem: l.busy ? 'Opening the phone… Keep it unlocked.' : CHOOSE, waiting: true });
+  d.apps = l.stores.map(s => ({ id: s.name, name: s.name }));
+  d.app = pick(d.apps, chosen);
+  const s = l.stores.find(x => x.name === d.app.id);
+  return Object.assign(d, { dir: l.dir, root: posix.join(l.dir, d.app.id), size: s.size, free: s.free, mounted: true });
+}
+
+// GNOME waits for ever for a phone that stopped answering, and each question left waiting takes one of the few threads
+// Q2 Sync reads files with. So one at a time, and the window doesn't wait for it.
+const asked = new Map();        // folder -> the question on its way
+function storesOf(dir) {
+  if (!asked.has(dir)) {
+    asked.set(dir, (async () => {
+      const stores = (await fs.promises.readdir(dir, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => ({ id: e.name, name: e.name }));
+      const sizes = new Map();
+      for (const s of stores) sizes.set(s.id, await fs.promises.statfs(posix.join(dir, s.id)));
+      return { stores, sizes };
+    })().finally(() => asked.delete(dir)));
+  }
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(problem('The phone doesn’t answer. Unplug it, plug it in again and choose File transfer.')), 10000); });
+  return Promise.race([asked.get(dir), late]).finally(() => clearTimeout(timer));
+}
 async function listLinux(chosen) {
   const usb = onUsb(), mounted = mounts();
   const phones = mounted.map(name => {
@@ -62,31 +119,33 @@ async function listLinux(chosen) {
   });
   await Promise.all(phones.filter(d => !d.mounted).map(async d => {
     try {
-      const stores = (await fs.promises.readdir(d.dir, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => ({ id: e.name, name: e.name }));
+      const { stores, sizes } = await storesOf(d.dir);
       if (!stores.length) throw problem(CHOOSE);
       d.apps = stores;
       d.app = pick(stores, chosen);
       d.root = posix.join(d.dir, d.app.id);
-      const s = await fs.promises.statfs(d.root);
+      const s = sizes.get(d.app.id);
       d.size = s.blocks * s.bsize; d.free = s.bavail * s.bsize;
       d.mounted = true;
     } catch (e) { d.problem = e.code ? `Couldn’t read the phone: ${e.message}` : e.message; d.waiting = true; }
   }));
-  const rest = usb.filter(u => !mounted.some(m => same(m, u))).map(u => ({ ...blank(u.serial, u.name), problem: CHOOSE, waiting: true }));
+  const rest = usb.filter(u => !mounted.some(m => same(m, u))).map(u => unopened(u, chosen));
   return [...phones, ...rest];
 }
 
 // Straight to the phone's USB with mtp.py, several times faster. GNOME can't use the phone meanwhile, and gets it back
 // afterwards. If anything prevents it, through GNOME as before.
 // Q2SYNC_DIRECT=0 turns it off.
+// In a group of its own, so closing the terminal Q2 Sync runs in doesn't cut a song.
+const mtp = args => helper(spawn('python3', [path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked'), ...args], { detached: true }));
 async function openLinux(drive) {
   const name = posix.basename(drive.dir);
-  if ((!(drive.serial && process.env.Q2SYNC_DIRECT !== '0') && !process.env.Q2SYNC_MTP) || refused.has(name)) return openGnome(drive);
   await returning;
-  const file = path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked');
+  if ((!(drive.serial && directly()) && !process.env.Q2SYNC_MTP) || (refused.has(name) && fs.existsSync(drive.dir))) return openGnome(drive);
+  looks.clear();        // what it knows of the free space gets old
   direct.set(name, { ...drive });
   const address = process.env.Q2SYNC_MTP ? '' : `mtp://${encodeURIComponent(decodeURIComponent(name.slice(9)))}/`;
-  const w = helper(spawn('python3', [file, drive.serial || 'test', address]));
+  const w = mtp([drive.serial || 'test', address]);
   const back = async () => {
     await w.closed;
     if (address && !fs.existsSync(drive.dir)) await gio(['mount', address]).catch(() => { });       // mtp.py does it, unless it was killed
@@ -95,14 +154,14 @@ async function openLinux(drive) {
   try {
     const files = await openById(drive, w, drive.root);
     const { close } = files;
-    return Object.assign(files, { direct: true, close() { close(); returning = back(); } });
+    return Object.assign(files, { direct: true, how: 'Copied straight to the phone, the fast way.', close() { close(); returning = back(); } });
   } catch (e) {
     refused.add(name);        // not tried again until Q2 Sync restarts
     w.end();
     await back();
     for (let i = 0; i < 40 && !fs.existsSync(drive.dir); i++) await new Promise(r => setTimeout(r, 500));
     if (!fs.existsSync(drive.dir)) throw problem(`Couldn’t connect to the phone: ${e.detail || e.message} ${CHOOSE}`);
-    return Object.assign(openGnome(drive), { slow: `Copied through GNOME, which is slower. The direct way failed: ${e.detail || e.message}` });
+    return Object.assign(openGnome(drive), { how: `Copied through GNOME, which is slower. The direct way failed: ${e.detail || e.message}` });
   }
 }
 
@@ -352,7 +411,7 @@ const supported = LINUX || windows();
 async function listDrives(chosen) { if (!supported) return []; return windows() ? listWindows(chosen) : listLinux(chosen); }
 async function signature() {
   if (!supported) return '';
-  try { return windows() ? (await usbDevices()).map(d => d.id).join(' ') : [...mounts(), '|', ...onUsb().map(u => u.serial)].join(' '); } catch { return ''; }
+  try { return windows() ? (await usbDevices()).map(d => d.id).join(' ') : [...mounts(), '|', ...onUsb().map(u => u.plug + u.mtp + !!(looks.get(u.plug) || {}).stores)].join(' '); } catch { return ''; }
 }
 const open = drive => (windows() ? openWindows(drive) : openLinux(drive));
 const join = (root, folder) => posix.join(root, folder.replace(/\\/g, '/'));

@@ -22,7 +22,7 @@ const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdi
   const iphone = await start(path.join(work, 'iphone'));
   const env = { ...process.env, USBMUXD_SOCKET_ADDRESS: '127.0.0.1:1', Q2SYNC_GVFS: path.dirname(phone), FAKE_PHONE: phone, FAKE_DELAY: '20', ...(wpd ? { Q2SYNC_WPD: path.join(__dirname, 'fake-wpd.js') } : way === 'mtp' ? { Q2SYNC_MTP: path.join(work, 'mtp') } : {}) };
   if (way === 'mtp') {
-    const fake = require('child_process').spawn('python3', [path.join(__dirname, 'fake-phone.py'), env.Q2SYNC_MTP, store], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const fake = require('child_process').spawn('python3', [path.join(__dirname, 'fake-phone.py'), env.Q2SYNC_MTP, store], { env: { ...process.env, FAKE_MBS: '40' }, stdio: ['ignore', 'pipe', 'inherit'] });
     process.on('exit', () => fake.kill());
     await new Promise(r => fake.stdout.once('data', r));
   }
@@ -90,6 +90,24 @@ const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdi
   for (let i = 0; i < 3; i++) assert.deepEqual([has(`big/${i}.flac`), fs.statSync(path.join(iphone.documents, `Music/big/${i}.flac`)).size], [12 << 20, 12 << 20]);
   assert.deepEqual(fs.readdirSync(path.join(store, 'Music/big')).length, 3);
   assert.ok(fs.existsSync(path.join(store, 'Music/Empty')) && fs.existsSync(path.join(store, 'Music/.nomedia')));
+
+  // Closed during a copy: the song gets to its end, the record is kept, and opening it again goes on
+  if (way === 'mtp') {
+    for (let i = 0; i < 6; i++) put('one', `closed/${i}.flac`, 12 << 20);
+    const { app, page } = await open('one');
+    await page.click('#syncBtn');
+    await page.waitForFunction(() => /Copying/.test(document.getElementById('actTitle').textContent), null, { timeout: 30000 });
+    const gone = new Promise(r => app.process().on('exit', r));
+    await page.evaluate(() => window.close());
+    await gone;
+    const there = fs.readdirSync(path.join(store, 'Music/closed'));
+    console.log('closed after', there.length, 'of 6');
+    assert.ok(there.length && there.length < 6);
+    for (const n of there) assert.equal(has(`closed/${n}`), 12 << 20);
+    const rec = fs.readdirSync(path.join(store, '.q2sync')).map(n => fs.readFileSync(path.join(store, '.q2sync', n), 'utf8')).join();
+    for (const n of there) assert.ok(rec.includes(n), `${n} isn’t in the record`);
+    assert.equal((await sync('one')).what, `Copied ${6 - there.length} file${there.length === 5 ? '' : 's'}`);
+  }
 
   // Charging mode: says what to do, and goes on by itself when it changes
   const away = path.join(work, 'away');

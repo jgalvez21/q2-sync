@@ -64,6 +64,19 @@ const android = require('../android'), { copyAll } = require('../copy');
     const last = await android.open(d);         // a second time
     assert.ok(!fs.existsSync(d.dir));
     last.close();
+    await android.returned();
+    // GNOME doesn't have it: opened by itself, first by asking GNOME and then without it
+    for (const without of [false, true]) {
+      execFileSync('pkill', ['gvfsd-mtp']);
+      for (let i = 0; i < 20 && fs.existsSync(d.dir); i++) await sleep(250);
+      if (without) for (const c of daemons.splice(0).reverse()) c.kill();
+      if (without) await sleep(1000);
+      let e, t = Date.now();
+      do { await sleep(500); [e] = await android.listDrives(''); } while (!e.mounted && Date.now() - t < 60000);
+      console.log(without ? 'Without GNOME:' : 'GNOME asked to open it:', Date.now() - t, 'ms');
+      assert.deepEqual([e.mounted, e.letter, e.root], [true, d.letter, d.root], e.problem);
+      if (without) { const f = await android.open(e); assert.equal((await f.list(android.join(e.root, 'Music/Artist 7/Álbum'))).length, SONGS - 1); f.close(); await android.returned(); }
+    }
     console.log('OK');
   } finally { for (const c of daemons) c.kill(); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

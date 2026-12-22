@@ -417,7 +417,7 @@ async function run(opts, previewOnly) {
     // Car stereos play a drive's files in the order they were written, so write them in order
     plan.copy.sort((x, y) => inOrder.compare(x.rel, y.rel));
     const summary = summarize(plan, on);
-    if (files.slow) summary.notes.unshift(files.slow);
+    if (files.how) summary.notes.unshift(files.how);
 
     const needed = summary.copyBytes - sum(plan.copy, 'freed') - sum(plan.del, 'size') - sum(plan.old, 'size');
     if (needed > drive.free - 50 * 1024 * 1024 && plan.copy.length) {
@@ -653,9 +653,26 @@ function createLinuxWindow(query) {
 }
 
 if (LINUX) nativeTheme.themeSource = 'dark';
+// Closed during a copy to a phone: the song gets to its end, the record is written and the phone let go of, unseen.
+// Cut midway, a phone can stay unusable until it's plugged in again. Opened again meanwhile, it starts when that's done.
+let leaving = false, again = false;
+async function leave() {
+  leaving = true;
+  const copying = [...jobs.values()].filter(j => /^android:/.test(j.letter) && j.stream);
+  for (const job of jobs.values()) { job.cancelled = true; if (job.convert) job.convert.abandon(); }
+  for (const job of copying) job.stream.destroy(new Error('Stopped'));
+  const over = (async () => {
+    while (copying.some(j => jobs.get(j.letter) === j)) await new Promise(r => setTimeout(r, 100));
+    await android.returned();
+  })();
+  await Promise.race([over.catch(() => { }), new Promise(r => setTimeout(r, 30000))]);
+  android.end();
+  if (again) app.relaunch();
+  app.quit();
+}
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', () => { if (leaving) again = true; else if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     app.setAppUserModelId('com.jgalvez21.q2sync');
     ipcMain.handle('init', async () => ({
@@ -728,5 +745,5 @@ else {
     createWindow();
     startDriveWatch();
   });
-  app.on('window-all-closed', () => { for (const job of jobs.values()) { job.cancelled = true; if (job.convert) job.convert.abandon(); } android.end(); app.quit(); });
+  app.on('window-all-closed', leave);
 }

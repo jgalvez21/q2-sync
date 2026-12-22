@@ -79,6 +79,37 @@ test('Android on Linux, straight to the phone', { skip: process.platform !== 'li
   await copy.done;
   files.close();
 });
+test('a phone GNOME doesn’t open', { skip: process.platform !== 'linux' }, async t => {
+  const store = await direct(t), usb = temp(), away = temp();
+  const put = (d, all) => { fs.mkdirSync(path.join(usb, d)); for (const [k, v] of Object.entries(all)) fs.writeFileSync(path.join(usb, d, k), v + '\n'); };
+  put('1-5', { idVendor: '2a70', idProduct: '9011', manufacturer: 'OnePlus', serial: '1a2b', product: 'GM1911', devnum: '13' });
+  put('1-5:1.0', { bInterfaceClass: '06', bInterfaceSubClass: '01' });
+  process.env.Q2SYNC_USB = usb;
+  t.after(() => { delete process.env.Q2SYNC_USB; });
+  process.env.Q2SYNC_GVFS = away;
+  const before = await android.signature();
+  let [d] = await android.listDrives('');
+  assert.match(d.problem, /Opening the phone/);
+  for (let i = 0; i < 80 && !d.mounted; i++) { await new Promise(r => setTimeout(r, 250)); [d] = await android.listDrives(''); }
+  assert.deepEqual([d.mounted, d.letter, d.app.id, d.free], [true, 'android:OnePlus_GM1911_1a2b', 'Internal shared storage', 50e9]);
+  assert.notEqual(await android.signature(), before);
+  const files = await android.open(d);
+  await files.copyIn(song(3000), android.join(d.root, 'a.mp3'), () => { }).done;
+  assert.equal(fs.statSync(path.join(store, 'a.mp3')).size, 3000);
+  files.close();
+  await android.returned();
+});
+test('mtp.py asked to end during a song', { skip: process.platform !== 'linux' }, async t => {
+  const store = await direct(t, { FAKE_MBS: 3 });
+  const p = spawn('python3', [path.join(__dirname, '..', 'mtp.py'), 'test', ''], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = '';
+  p.stdout.on('data', d => { out += d; });
+  p.stdin.write(`open\t\nput\t65537:4294967295\ta.mp3\t${song(3e6)}\n`);
+  while (!/^P\t/m.test(out)) await new Promise(r => setTimeout(r, 20));
+  for (const s of ['SIGINT', 'SIGHUP', 'SIGTERM']) p.kill(s);
+  assert.equal(await new Promise(r => p.on('close', r)), 0);
+  assert.equal(fs.statSync(path.join(store, 'a.mp3')).size, 3e6);
+});
 test('straight to a phone that gets unplugged, or is full', { skip: process.platform !== 'linux' }, async t => {
   const store = await direct(t, { FAKE_UNPLUG: 1e6, FAKE_FULL: 5e6 });
   const [d] = await android.listDrives(''), files = await android.open(d);
@@ -93,7 +124,7 @@ test('no direct way to the phone: through GNOME', { skip: process.platform !== '
   const store = await direct(t);
   process.env.Q2SYNC_MTP += '-other';
   const [d] = await android.listDrives(''), files = await android.open(d);
-  assert.match(files.slow, /isn’t on the USB port/);
+  assert.match(files.how, /isn’t on the USB port/);
   await files.copyIn(song(3000), android.join(d.root, 'a.mp3'), () => { }).done;
   assert.equal(fs.statSync(path.join(store, 'a.mp3')).size, 3000);
   files.close();
@@ -124,7 +155,7 @@ test('a phone the USB port sees, in charging mode', { skip: process.platform !==
     fs.mkdirSync(path.join(dir, d));
     for (const [k, v] of Object.entries({ idVendor, idProduct, serial, product })) fs.writeFileSync(path.join(dir, d, k), v + '\n');
   }
-  assert.deepEqual(android.onUsb(dir), [{ serial: '1a2b', name: 'OnePlus' }]);
+  assert.deepEqual(android.onUsb(dir), [{ serial: '1a2b', name: 'OnePlus', plug: '1-1-', host: '2a70_OnePlus_1a2b', mtp: false }]);
 });
 
 test('gio’s progress', () => {

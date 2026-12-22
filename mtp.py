@@ -257,7 +257,8 @@ def gio(*args):
 
 def log(what):
     try:
-        with open(os.path.expanduser('~/.cache/q2-sync-phone.log'), 'a') as f: f.write(time.strftime('%F %T ') + what + '\n')
+        file = os.path.expanduser('~/.cache/q2-sync-phone.log')
+        with open(file, 'w' if os.path.exists(file) and os.path.getsize(file) > 200000 else 'a') as f: f.write(time.strftime('%F %T ') + what + '\n')
     except OSError: pass
 
 # Asked to let go of the phone (unmount), GNOME resets its USB. A real OnePlus then went down to USB 2
@@ -272,9 +273,9 @@ def take(node):
         except OSError: pass
     if ended: log('ended GNOME’s program'); time.sleep(.3)
 
-def connect(serial, address):
-    pretend, until, tries = os.environ.get('Q2SYNC_MTP'), time.monotonic() + 12, 0
-    log('--- connecting')
+def connect(serial, address, look):
+    pretend, until, tries = os.environ.get('Q2SYNC_MTP'), time.monotonic() + (2 if look else 12), 0
+    log('--- looking' if look else '--- connecting')
     while True:
         usb = None; tries += 1
         try:
@@ -293,15 +294,26 @@ def connect(serial, address):
             if time.monotonic() > until or pretend: raise lost(str(e))
             time.sleep(1)
 
+# Asked to end, it finishes the song and gives the phone back: signals wait until it's between commands.
+def held(on): signal.pthread_sigmask(signal.SIG_BLOCK if on else signal.SIG_UNBLOCK, [signal.SIGTERM])
+def commands():
+    while True:
+        held(False); line = sys.stdin.buffer.readline(); held(True)
+        if not line: return
+        yield line
+
 def main():
+    held(True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    for s in (signal.SIGINT, signal.SIGHUP): signal.signal(s, signal.SIG_IGN)
     serial, address = sys.argv[1], (sys.argv[2:] or [''])[0]
     usb = phone = None
     try:
-        for line in sys.stdin.buffer:
+        for line in commands():
             name, *a = line.decode('utf-8').rstrip('\n').split('\t')
             if name == 'stop': continue         # a song always gets to its end: cut, it may leave the phone waiting
             try:
-                if name == 'open': usb, phone = connect(serial, address)
+                if name == 'open': usb, phone = connect(serial, address, a[1:] == ['look'])
                 elif not phone: raise lost('Not connected.')
                 elif name not in ('list', 'mkdir', 'put', 'get', 'rename', 'delete'): raise Failed('0x80004001', 'Not known.')
                 else:
@@ -310,7 +322,8 @@ def main():
             except Failed as e: log('%s: %s' % (name, e)); say('ERR', e.code, e)
             except (OSError, ValueError, IndexError, KeyError, TypeError, struct.error) as e: log('%s: %r' % (name, e)); say('ERR', '0x80004005', getattr(e, 'strerror', None) or repr(e))
     finally:
-        if phone: phone.close(); usb.close()
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if phone: phone.close(); usb.close(); log('let go of the phone')
         if address: log('GNOME has it back' if gio('mount', address) else 'GNOME couldn’t take it back')
 
 if __name__ == '__main__': main()
