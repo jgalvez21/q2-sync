@@ -38,7 +38,14 @@ function onUsb(dir = '/sys/bus/usb/devices') {
   return names.filter(d => MAKERS.test(`${read(d, 'idVendor')}:${read(d, 'idProduct')}`))
     .map(d => ({ serial: read(d, 'serial'), name: read(d, 'product') || 'Android phone' })).filter(p => p.serial);
 }
-const mounts = () => { try { return fs.readdirSync(mountDir()).filter(n => n.startsWith('mtp:host=')); } catch { return []; } };
+// direct: those Q2 Sync took from GNOME for a sync (openDirect), as they were
+const direct = new Map(), refused = new Set();
+let returning = Promise.resolve();        // the last one, on its way back to GNOME
+const mounts = () => {
+  let names = [];
+  try { names = fs.readdirSync(mountDir()).filter(n => n.startsWith('mtp:host=')); } catch { }
+  return [...new Set([...names, ...direct.keys()])].sort();
+};
 // 'mtp:host=OnePlus_GM1917_1a2b3c' has the serial in it, with _ for what a name can't hold
 const same = (mount, usb) => decodeURIComponent(mount).includes(usb.serial.replace(/[^\w.-]/g, '_'));
 
@@ -46,11 +53,14 @@ async function listLinux(chosen) {
   const usb = onUsb(), mounted = mounts();
   const phones = mounted.map(name => {
     const known = usb.find(u => same(name, u));
+    const taken = direct.get(name);
+    if (taken) return { ...taken };
     const d = blank(name.slice(9), known ? known.name : decodeURIComponent(name.slice(9)).split('_').slice(0, -1).join(' ') || 'Android phone');
     d.dir = posix.join(mountDir(), name);
+    d.serial = known ? known.serial : '';
     return d;
   });
-  await Promise.all(phones.map(async d => {
+  await Promise.all(phones.filter(d => !d.mounted).map(async d => {
     try {
       const stores = (await fs.promises.readdir(d.dir, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => ({ id: e.name, name: e.name }));
       if (!stores.length) throw problem(CHOOSE);
@@ -66,7 +76,36 @@ async function listLinux(chosen) {
   return [...phones, ...rest];
 }
 
-function openLinux(drive) {
+// Straight to the phone's USB with mtp.py, several times faster. GNOME can't use the phone meanwhile, and gets it back
+// afterwards. If anything prevents it, through GNOME as before.
+async function openLinux(drive) {
+  const name = posix.basename(drive.dir);
+  if ((!drive.serial && !process.env.Q2SYNC_MTP) || refused.has(name)) return openGnome(drive);
+  await returning;
+  const file = path.join(__dirname, 'mtp.py').replace('app.asar', 'app.asar.unpacked');
+  direct.set(name, { ...drive });
+  const address = process.env.Q2SYNC_MTP ? '' : `mtp://${encodeURIComponent(decodeURIComponent(name.slice(9)))}/`;
+  const w = helper(spawn('python3', [file, drive.serial || 'test', address]));
+  const back = async () => {
+    await w.closed;
+    if (address && !fs.existsSync(drive.dir)) await gio(['mount', address]).catch(() => { });       // mtp.py does it, unless it was killed
+    direct.delete(name);
+  };
+  try {
+    const files = await openById(drive, w, drive.root);
+    const { close } = files;
+    return Object.assign(files, { direct: true, close() { close(); returning = back(); } });
+  } catch (e) {
+    refused.add(name);        // not tried again until Q2 Sync restarts
+    w.end();
+    await back();
+    for (let i = 0; i < 40 && !fs.existsSync(drive.dir); i++) await new Promise(r => setTimeout(r, 500));
+    if (!fs.existsSync(drive.dir)) throw problem(GONE);
+    return openGnome(drive);
+  }
+}
+
+function openGnome(drive) {
   const fsp = fs.promises;
   const known = new Set(), whole = new Set();       // folders that are there, and those whose every folder is known
   let links = null;
@@ -147,13 +186,15 @@ function transferred(text, total) {
 }
 
 // ------------------------------------------------------------ Windows
-// wpd.cs, running. ask() gives a command's answer lines; one at a time.
-function helper() {
+function startWpd() {
   const file = path.join(__dirname, 'wpd.cs').replace('app.asar', 'app.asar.unpacked');
   const custom = process.env.Q2SYNC_WPD;        // the tests' pretend one
-  const child = custom ? spawn(process.execPath, [custom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true })
+  return custom ? spawn(process.execPath, [custom], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true })
     : spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-ExecutionPolicy', 'Bypass', '-Command',
       `$ErrorActionPreference='Stop'; Add-Type -TypeDefinition ([IO.File]::ReadAllText('${file.replace(/'/g, "''")}')); [Q2.Wpd]::Run()`], { windowsHide: true });
+}
+// wpd.cs or mtp.py, running. ask() gives a command's answer lines; one at a time.
+function helper(child = startWpd()) {
   const waiting = [];
   let rest = '', errors = '', ended = false;
   child.stdout.setEncoding('utf8');
@@ -171,17 +212,21 @@ function helper() {
   });
   child.stderr.on('data', d => { errors += d; });
   child.stdin.on('error', () => { });
-  const end = () => { ended = true; for (const w of waiting.splice(0)) w.reject(problem(errors.trim().split('\n')[0] || 'Windows’ phone service stopped.', 'LOST')); };
+  const end = () => { ended = true; for (const w of waiting.splice(0)) w.reject(problem(errors.trim().split('\n')[0] || 'The program that talks to the phone stopped.', 'LOST')); };
   child.on('error', end);
+  const closed = new Promise(resolve => { child.on('close', resolve); child.on('error', resolve); });
   child.on('close', end);
   return {
     get ended() { return ended; },
+    closed,
+    kill() { child.kill('SIGKILL'); },
     ask(fields, onBytes) {
-      if (ended) return Promise.reject(problem('Windows’ phone service stopped.', 'LOST'));
+      if (ended) return Promise.reject(problem('The program that talks to the phone stopped.', 'LOST'));
       return new Promise((resolve, reject) => { waiting.push({ resolve, reject, onBytes, lines: [] }); child.stdin.write(fields.join('\t') + '\n'); });
     },
     stop() { if (!ended) child.stdin.write('stop\n'); },
-    end() { child.stdin.end(); setTimeout(() => { if (!ended) child.kill(); }, 3000).unref(); },
+    // mtp.py still has to give the phone back to GNOME, so it isn't hurried
+    end() { child.stdin.end(); if (!LINUX) setTimeout(() => { if (!ended) child.kill(); }, 3000).unref(); },
   };
 }
 function wpdError(code, text) {
@@ -218,14 +263,19 @@ async function listWindows(chosen) {
   return out;
 }
 
-// WPD knows files by id, not by path: folders are read once and remembered.
-async function openWindows(drive) {
-  const w = helper();
+const openWindows = async drive => { const w = helper(); try { return await openById(drive, w, '/'); } catch (e) { w.end(); throw e; } };
+
+// WPD and MTP know files by id, not by path: folders are read once and remembered. top: the path of the phone's storage.
+async function openById(drive, w, top) {
   let lost = false;
   const ask = async (fields, onBytes) => { try { return await w.ask(fields, onBytes); } catch (e) { if (e.code === 'LOST') lost = true; throw e; } };
-  try { await ask(['open', drive.id]); } catch (e) { w.end(); throw e; }
+  await ask(['open', drive.id]);
+  // GNOME only knows a storage by its name
+  let store = drive.app.id;
+  if (top !== '/') { const all = entries(await ask(['list', 'DEVICE'])); store = (all.find(e => e.name === store) || (all.length === 1 ? all[0] : {})).id; }
+  if (!store) throw problem('The phone’s storage isn’t there.');
   const folders = new Map();      // path -> Map of name in lower case -> entry
-  const ids = new Map([['/', drive.app.id]]);
+  const ids = new Map([[top, store]]);
   const low = name => name.normalize('NFC').toLowerCase();
   async function read(dir) {
     if (!folders.has(dir)) {
@@ -238,15 +288,17 @@ async function openWindows(drive) {
     return folders.get(dir);
   }
   async function find(p) {
-    if (p === '/') return { id: drive.app.id, dir: true };
+    if (p === top) return { id: store, dir: true };
     const up = posix.dirname(p);
-    if (up !== '/' && !folders.has(up) && !await find(up)) return null;
+    if (up !== top && !folders.has(up) && !await find(up)) return null;
     return (await read(up)).get(low(posix.basename(p))) || null;
   }
   const idOf = async p => { const e = await find(p); if (!e) throw problem('No such file on the phone.', 'ENOENT'); return e.id; };
   async function put(src, dst, onBytes) {
     const up = posix.dirname(dst), name = posix.basename(dst), size = fs.statSync(src).size;
-    const parent = up === '/' ? drive.app.id : await idOf(up);
+    const parent = await idOf(up);
+    const old = top !== '/' && await find(dst);        // Windows' copies come with a temporary name
+    if (old) { await ask(['delete', old.id]); drop(dst); }
     const [[, id]] = await ask(['put', parent, name, src], onBytes);
     (await read(up)).set(low(name), { id, name, kind: 'f', dir: false, file: true, size, mtimeMs: 0 });
   }
@@ -261,7 +313,7 @@ async function openWindows(drive) {
       if (await find(p)) return;
       const up = posix.dirname(p), name = posix.basename(p);
       await this.mkdir(up);
-      const [[, id]] = await ask(['mkdir', up === '/' ? drive.app.id : await idOf(up), name]);
+      const [[, id]] = await ask(['mkdir', await idOf(up), name]);
       (await read(up)).set(low(name), { id, name, kind: 'd', dir: true, file: false, size: 0, mtimeMs: 0 });
       ids.set(p, id); folders.set(p, new Map());
     },
@@ -282,7 +334,10 @@ async function openWindows(drive) {
         folders.delete(posix.dirname(dst));
         throw e;
       });
-      return { stream: { destroy(e) { stopped = e || new Error('Stopped'); folders.delete(posix.dirname(dst)); w.stop(); } }, done };
+      return { stream: { destroy(e) {
+        if (top !== '/') { const t = setTimeout(() => { stopped = e || new Error('Stopped'); w.kill(); }, STOP_MS); done.finally(() => clearTimeout(t)).catch(() => { }); return; }       // as openGnome's
+        stopped = e || new Error('Stopped'); folders.delete(posix.dirname(dst)); w.stop();
+      } }, done };
     },
     readText: async p => { const id = await idOf(p); return temp(async f => { await ask(['get', id, f]); return fs.promises.readFile(f, 'utf8'); }); },
     writeText: (p, text) => temp(async f => { await fs.promises.writeFile(f, text); await put(f, p); }),
@@ -302,4 +357,6 @@ const open = drive => (windows() ? openWindows(drive) : openLinux(drive));
 const join = (root, folder) => posix.join(root, folder.replace(/\\/g, '/'));
 const end = () => { if (watcher) watcher.end(); };
 
-module.exports = { listDrives, signature, open, join, end, helper, onUsb, transferred };
+const returned = () => returning;
+
+module.exports = { returned, listDrives, signature, open, join, end, helper, onUsb, transferred };

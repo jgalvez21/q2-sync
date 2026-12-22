@@ -405,7 +405,7 @@ async function go(previewOnly) {
 }
 
 // ---------------------------------------------------------------- events
-window.q2.on('status', d => setStatus(d.text, d.letter));
+window.q2.on('status', d => { if (!d.late || runOf(d.letter).on) setStatus(d.text, d.letter); });       // late: it can arrive after the result
 window.q2.on('progress', p => {
   const run = runOf(p.letter);
   if (!run.on) return;   // the last one can arrive after the result

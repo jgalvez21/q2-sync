@@ -1,6 +1,6 @@
 // Q2 Sync itself with "Convert FLAC to AAC": turning it on and off on a device that already has the FLACs, from two
 // computers, with a stop midway, a changed song, a removed one, a playlist and songs an app took.
-//   node test/aac-app.js APP SCREENSHOTS_DIR DEVICE    (android, wpd, iphone, or a drive: E: on Windows, a folder in /mnt on Linux)
+//   node test/aac-app.js APP SCREENSHOTS_DIR DEVICE    (android, wpd, mtp, iphone, or a drive: E: on Windows, a folder in /mnt on Linux)
 'use strict';
 const assert = require('node:assert');
 const fs = require('fs');
@@ -26,11 +26,17 @@ const libraryOf = c => fs.readdirSync(lib(c), { recursive: true }).sort().map(f 
   if (device === 'iphone') {
     const iphone = await start(path.join(work, 'iphone'));
     env.USBMUXD_SOCKET_ADDRESS = iphone.address; root = iphone.documents; letter = 'iphone:';
-  } else if (device === 'android' || device === 'wpd') {
+  } else if (['android', 'wpd', 'mtp'].includes(device)) {
     const phone = path.join(work, 'gvfs', `mtp${WIN ? '_' : ':'}host=OnePlus_GM1917_1a2b`);
     root = path.join(phone, 'Internal shared storage'); letter = 'android:';
     fs.mkdirSync(root, { recursive: true });
     Object.assign(env, { FAKE_PHONE: phone, FAKE_DELAY: '1', ...(device === 'wpd' || WIN ? { Q2SYNC_WPD: path.join(__dirname, 'fake-wpd.js') } : {}) });
+    if (device === 'mtp') {
+      env.Q2SYNC_MTP = path.join(work, 'mtp');
+      const fake = require('child_process').spawn('python3', [path.join(__dirname, 'fake-phone.py'), env.Q2SYNC_MTP, root], { stdio: ['ignore', 'pipe', 'inherit'] });
+      process.on('exit', () => fake.kill());
+      await new Promise(r => fake.stdout.once('data', r));
+    }
   } else if (WIN) { root = device + '\\'; letter = device; } else {
     root = device; letter = 'TEST-USB';
     const tree = { blockdevices: [{ name: 'sdz', path: '/dev/sdz', type: 'disk', size: 1e9, rm: true, tran: 'usb', model: 'DataTraveler 3.0', children: [{ name: 'sdz1', path: '/dev/sdz1', type: 'part', size: 1e9, fstype: 'exfat', label: 'KINGSTON', uuid: letter, mountpoints: [root] }] }] };
@@ -75,6 +81,8 @@ const libraryOf = c => fs.readdirSync(lib(c), { recursive: true }).sort().map(f 
     await page.waitForTimeout(300);
     const r = { title: await page.textContent('#actTitle'), what: await page.textContent('#actFile'), toast: await page.textContent('#toastText'), details: await page.$$eval('#detailList li', l => l.slice(0, 6).map(x => x.textContent)) };
     if (shot) await page.screenshot({ path: path.join(shots, `aac-done-${device.replace(/\W/g, '')}.png`) });
+    await page.waitForFunction(() => !document.getElementById('aac').disabled, null, { timeout: 10000 });
+    if (aac !== undefined || shows !== undefined) assert.equal(await page.isChecked('#aac'), aac !== undefined ? aac : shows, 'the option after the sync');
     if (WIN) assert.equal(await app.evaluate(() => global.left.length), 0, 'every question was asked');
     await app.close();
     console.log(c, JSON.stringify(r));

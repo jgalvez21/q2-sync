@@ -1,5 +1,5 @@
 // Q2 Sync itself with a pretend Android phone: syncs, conflicts, unplugged, charging mode, and an iPhone at once.
-//   node test/android-app.js APP SCREENSHOTS_DIR [wpd]     (wpd: Windows' way, on Linux too)
+//   node test/android-app.js APP SCREENSHOTS_DIR [wpd|mtp]     (wpd: Windows' way, on Linux too; mtp: Linux straight to the phone)
 'use strict';
 const assert = require('node:assert');
 const fs = require('fs');
@@ -20,7 +20,12 @@ const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdi
   const phone = path.join(work, 'gvfs', 'mtp:host=OnePlus_GM1917_1a2b'.replace(':', process.platform === 'win32' ? '_' : ':')), store = path.join(phone, 'Internal shared storage');
   fs.mkdirSync(store, { recursive: true });
   const iphone = await start(path.join(work, 'iphone'));
-  const env = { ...process.env, USBMUXD_SOCKET_ADDRESS: '127.0.0.1:1', Q2SYNC_GVFS: path.dirname(phone), FAKE_PHONE: phone, FAKE_DELAY: '20', ...(wpd ? { Q2SYNC_WPD: path.join(__dirname, 'fake-wpd.js') } : {}) };
+  const env = { ...process.env, USBMUXD_SOCKET_ADDRESS: '127.0.0.1:1', Q2SYNC_GVFS: path.dirname(phone), FAKE_PHONE: phone, FAKE_DELAY: '20', ...(wpd ? { Q2SYNC_WPD: path.join(__dirname, 'fake-wpd.js') } : way === 'mtp' ? { Q2SYNC_MTP: path.join(work, 'mtp') } : {}) };
+  if (way === 'mtp') {
+    const fake = require('child_process').spawn('python3', [path.join(__dirname, 'fake-phone.py'), env.Q2SYNC_MTP, store], { stdio: ['ignore', 'pipe', 'inherit'] });
+    process.on('exit', () => fake.kill());
+    await new Promise(r => fake.stdout.once('data', r));
+  }
   const has = rel => { try { return fs.statSync(path.join(store, 'Music', rel)).size; } catch { return null; } };
 
   async function open(c, extra) {

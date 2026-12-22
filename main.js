@@ -183,7 +183,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
 
   if (await files.exists(dstRoot)) {
-    send('status', { letter: job.letter, text: `Reading the ${on}…` });
+    send('status', { letter: job.letter, late: true, text: `Reading the ${on}…` });
     await walk(job, files, dstRoot, async (full, name, st) => {
       if (name.endsWith(PART)) { plan.del.push({ path: full, leftover: true }); return; }
       onCard.set(keyOf(full), { full, size: st.size, mtimeMs: st.mtimeMs, name });
@@ -191,12 +191,12 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   }
   if (job.cancelled) return null;
 
-  send('status', { letter: job.letter, text: 'Reading your library…' });
+  send('status', { letter: job.letter, late: true, text: 'Reading your library…' });
   const keep = new Set(), library = [], keyFor = rel => keyOf(targetOf(rel));
   const targetOf = rel => files.path.join(dstRoot, ...card.cardName(rel).split(path.sep));
   let n = 0;
   await walk(job, local, srcRoot, async (full, name, st) => {
-    if (++n % 250 === 0) send('status', { letter: job.letter, text: `Reading your library… ${n.toLocaleString()} files` });
+    if (++n % 250 === 0) send('status', { letter: job.letter, late: true, text: `Reading your library… ${n.toLocaleString()} files` });
     if (wanted(name, musicOnly)) library.push({ full, name, st, rel: path.relative(srcRoot, full) });
   }, null, () => plan.unread++);
   if (job.cancelled) return null;
@@ -463,7 +463,7 @@ async function run(opts, previewOnly) {
       files, root: drive.root, list: plan.copy, part: PART, job,
       tight: !drive.phone && drive.free - Math.max(needed, 0) < 4 * BATCH_BYTES,
       onFile: (c, i) => { current = { c, i }; tick(true); },
-      onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
+      onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, late: true, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
       onDone: async c => {
         if (c.old) await dropOld(c.old, c.key);
         card.noteCopied(state, c.key, { size: c.size, mtimeMs: c.mtimeMs, src: c.original }, me);
@@ -498,7 +498,8 @@ async function aacOf(letter) {
   const chosen = loadSettings().aac[aacKey(d)];
   if (chosen !== undefined || jobs.has(letter)) return !!chosen;
   let files = local;
-  try { files = await openFiles(d); return (await card.load(d.root, files)).aac; } catch { return false; } finally { files.close(); }
+  // An Android phone on Linux is read where GNOME has it: opening it takes it from GNOME, too much for one look
+  try { if (d.dir) await android.returned(); else files = await openFiles(d); return (await card.load(d.root, files)).aac; } catch { return false; } finally { files.close(); }
 }
 function forgetAac(drive) { const { [aacKey(drive)]: _, ...rest } = loadSettings().aac; saveSettings({ aac: rest }); }
 

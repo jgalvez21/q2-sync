@@ -104,6 +104,9 @@ jobs:
         run: |
           sudo apt-get update >/dev/null && sudo apt-get install -y gvfs-daemons gvfs-backends gvfs-fuse libglib2.0-bin libmtp-dev dbus-x11 >/dev/null
           dbus-run-session node test/gvfs-phone.js
+      - name: Copy to a pretend Android phone on a pretend USB port, with and without GNOME
+        timeout-minutes: 8
+        run: sudo env "PATH=$PATH" test/usb-phone.sh
       - name: Build
         run: npm run dist:linux
       - name: Test the app with a pretend iPhone and Android phone
@@ -114,11 +117,12 @@ jobs:
           xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
           xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots
           xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots wpd
+          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots mtp
       - name: Test the app converting FLAC to AAC
         timeout-minutes: 12
         run: |
           sudo mkdir -p /mnt/q2usb && sudo chown "$USER" /mnt/q2usb
-          for d in android wpd iphone /mnt/q2usb; do xvfb-run -a node test/aac-app.js dist/linux-unpacked/q2-sync shots $d; done
+          for d in android wpd mtp iphone /mnt/q2usb; do xvfb-run -a node test/aac-app.js dist/linux-unpacked/q2-sync shots $d; done
       - name: Test the app putting the Q2's firmware on a card
         timeout-minutes: 5
         run: |

@@ -16,7 +16,7 @@ exports.default = async function (context) {
   const lang = groups.length ? groups[0].lang : 1033;
   ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, groupId, lang, ico.icons.map(i => i.data));
 
-  const v = context.packager.appInfo.version.split('.').map(Number);
+  const v = context.packager.appInfo.version.split('.').map(n => parseInt(n, 10));
   const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
   vi.setFileVersion(v[0], v[1], v[2], 0, 1033);
   vi.setProductVersion(v[0], v[1], v[2], 0, 1033);

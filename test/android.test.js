@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const android = require('../android');
 const card = require('../card');
 
@@ -52,6 +52,50 @@ test('Android on Linux, where GNOME mounts it', { skip: process.platform !== 'li
   fs.mkdirSync(path.join(dir, 'Internal shared storage'));
   await works(path.join(dir, 'Internal shared storage'));
   assert.match(await android.signature(), /GM1917/);
+});
+
+// Without GNOME: mtp.py, with a pretend phone on a socket. more: what the phone does
+async function direct(t, more = {}) {
+  process.env.Q2SYNC_GVFS = temp(); process.env.Q2SYNC_MTP = path.join(temp(), 'phone');
+  const store = path.join(process.env.Q2SYNC_GVFS, 'mtp:host=OnePlus_GM1911_1a2b', 'Internal shared storage');
+  fs.mkdirSync(store, { recursive: true });
+  const phone = spawn('python3', [path.join(__dirname, 'fake-phone.py'), process.env.Q2SYNC_MTP, store], { env: { ...process.env, ...more }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise(r => phone.stdout.once('data', r));
+  t.after(() => { phone.kill(); delete process.env.Q2SYNC_GVFS; delete process.env.Q2SYNC_MTP; });
+  return store;
+}
+test('Android on Linux, straight to the phone', { skip: process.platform !== 'linux' }, async t => {
+  const store = await direct(t);
+  await works(store);
+  const [d] = await android.listDrives(''), files = await android.open(d), at = p => android.join(d.root, p);
+  assert.equal((await android.listDrives(''))[0].mounted, true);
+  assert.equal(files.direct, true);
+  for (const size of [0, 1, 1011, 1012, 1013, 2036, 2037, 65536 + 1012, 3000000]) {        // around USB's packets
+    await files.copyIn(song(size), at('Music/x.mp3'), () => { }).done;      // and each replaces the one before
+    assert.equal(fs.statSync(path.join(store, 'Music/x.mp3')).size, size);
+  }
+  assert.ok(fs.readFileSync(path.join(store, 'Music/x.mp3')).equals(Buffer.alloc(3000000, 7)));
+  const copy = files.copyIn(song(3 << 20), at('Music/y.mp3'), () => copy.stream.destroy(new Error('Stopped')));      // Stop lets it finish
+  await copy.done;
+  files.close();
+});
+test('straight to a phone that gets unplugged, or is full', { skip: process.platform !== 'linux' }, async t => {
+  const store = await direct(t, { FAKE_UNPLUG: 1e6, FAKE_FULL: 5e6 });
+  const [d] = await android.listDrives(''), files = await android.open(d);
+  await assert.rejects(files.copyIn(song(6e6), android.join(d.root, 'a.mp3'), () => { }).done, /full/);
+  assert.equal(files.lost, false);
+  await assert.rejects(files.copyIn(song(3e6), android.join(d.root, 'a.mp3'), () => { }).done, /disconnected/);
+  assert.equal(files.lost, true);
+  assert.deepEqual(fs.readdirSync(store), []);
+  files.close();
+});
+test('no direct way to the phone: through GNOME', { skip: process.platform !== 'linux' || !hasGio }, async t => {
+  const store = await direct(t);
+  process.env.Q2SYNC_MTP += '-other';
+  const [d] = await android.listDrives(''), files = await android.open(d);
+  await files.copyIn(song(3000), android.join(d.root, 'a.mp3'), () => { }).done;
+  assert.equal(fs.statSync(path.join(store, 'a.mp3')).size, 3000);
+  files.close();
 });
 
 test('Android on Windows, through wpd.cs’s commands', async t => {
