@@ -149,18 +149,12 @@ async function install(cardRoot, release, { fetchImpl, signal, onProgress = () =
   return { version };
 }
 
-// Is the card's update.tar exactly release's? Read whole once, then again only when the file changes.
-const read = new Map();
+// Is the card's update.tar exactly release's? Reads it whole every time: a date can't tell, as exFAT
+// may keep the same one after a change.
 async function matches(cardRoot, release) {
   const file = path.join(cardRoot, NAME);
   try {
-    const st = await fsp.stat(file);
-    if (st.size !== release.size) return false;
-    const seen = read.get(file), stamp = `${st.size} ${st.mtimeMs}`;
-    if (seen && seen.stamp === stamp) return seen.sha256 === release.sha256;
-    const sha256 = hash('sha256', await fsp.readFile(file));
-    read.set(file, { stamp, sha256 });
-    return sha256 === release.sha256;
+    return (await fsp.stat(file)).size === release.size && hash('sha256', await fsp.readFile(file)) === release.sha256;
   } catch { return false; }
 }
 
@@ -178,4 +172,4 @@ async function onCard(cardRoot) {
   } catch { return null; } finally { await f.close(); }
 }
 
-module.exports = { latest, parseRelease, check, download, install, onCard, matches, versionName, forget: () => { cached = null; read.clear(); } };
+module.exports = { latest, parseRelease, check, download, install, onCard, matches, versionName, forget: () => { cached = null; } };

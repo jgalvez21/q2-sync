@@ -237,7 +237,7 @@ async function refreshFw() {
     return;
   }
   if (!fwLatest) { $('fwTitle').textContent = 'Looking for the latest Q2 Pod…'; $('fwDesc').textContent = '\u00a0'; $('fwBtn').classList.add('hidden'); $('fwNotesBtn').classList.add('hidden'); }
-  const { card, latest, ready, error } = await window.q2.fwStatus(letter);
+  const { card, latest, ready, busy, error } = await window.q2.fwStatus(letter);
   if (letter !== $('driveSelect').value) return;   // another device was chosen meanwhile
   fwLatest = latest || null;
   $('fwBtn').classList.toggle('hidden', !latest && !error);
@@ -247,6 +247,9 @@ async function refreshFw() {
   if (!latest) {
     $('fwTitle').textContent = 'Couldn’t check for the latest Q2 Pod';
     $('fwDesc').textContent = `${error[0].toUpperCase()}${error.slice(1)}.${card && card.version ? ` The card has the update to ${card.version}.` : ''}`;
+  } else if (busy) {
+    $('fwTitle').textContent = `Q2 Pod ${latest.version} is the latest`;
+    $('fwDesc').textContent = 'The update.tar on the card is checked when the current task ends.';
   } else if (ready) {
     $('fwTitle').textContent = `The update to Q2 Pod ${latest.version} is on the card`;
     $('fwDesc').textContent = `Eject the card and put it in the Q2. ${FW_STEPS} If About on the Q2 already says ${latest.version}, it’s installed.`;

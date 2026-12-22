@@ -497,7 +497,8 @@ async function fwStatus(letter) {
   if (!drive) return { card: null };
   const [card, latest] = await Promise.all([firmware.onCard(drive.root), firmware.latest().catch(e => ({ error: e.message }))]);
   if (latest.error) return { card, latest: null, error: latest.error };
-  return { card, latest, ready: !!card && !jobs.has(letter) && await firmware.matches(drive.root, latest) };
+  if (card && jobs.has(letter)) return { card, latest, busy: true };      // not checked while the card is being written
+  return { card, latest, ready: !!card && await firmware.matches(drive.root, latest) };
 }
 
 // A job like a sync, so the card isn't synced or ejected meanwhile, and Stop works.

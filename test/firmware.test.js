@@ -74,8 +74,9 @@ test('notices when the copy on the card changes', async () => {
   await fw.install(root, r, { fetchImpl: gh });
   assert.equal(await fw.matches(root, r), true);
   const f = fs.openSync(path.join(root, 'update.tar'), 'r+');
+  const { atime, mtime } = fs.fstatSync(f);
   fs.writeSync(f, 'X', 5 << 20); fs.closeSync(f);
-  fs.utimesSync(path.join(root, 'update.tar'), 1, 1);
+  fs.utimesSync(path.join(root, 'update.tar'), atime, mtime);      // the same date, as exFAT can leave it
   assert.equal((await fw.onCard(root)).version, '2.0.7');
   assert.equal(await fw.matches(root, r), false);
 });

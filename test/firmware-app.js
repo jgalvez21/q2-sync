@@ -86,6 +86,9 @@ const update = path.join(root, 'update.tar');
   await page.click('#fwBtn');
   await page.waitForFunction(() => /MB of/.test(document.getElementById('actMeta').textContent), null, { timeout: 30000 });
   assert.equal(await page.isDisabled('#syncBtn'), true);
+  await page.evaluate(() => refreshDrives());      // a device plugged in meanwhile
+  await page.waitForTimeout(500);
+  assert.doesNotMatch(await page.textContent('#fwTitle'), /Don’t install/);
   await shot('downloading');
   await page.click('#stopBtn');
   await idle();
