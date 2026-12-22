@@ -1,20 +1,24 @@
 name: Release
-# Pushing a tag vX.Y.Z, or running this workflow, builds Q2 Sync for Windows 11 and Ubuntu on
-# GitHub's machines and publishes the installer, the portable exe and the .deb as that release's downloads.
+# Q2 Sync for Windows 11 and Ubuntu, always both: built and tested on GitHub's machines, and published
+# together as one release only if both pass. Pushing a tag vX.Y.Z publishes; running this workflow
+# publishes the tag given, or only builds and tests without one (the files are in the run's artifacts).
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to release (vX.Y.Z, the version in package.json); made on the branch if missing'
-        required: true
+        description: 'Tag to release (vX.Y.Z, the version in package.json), made if missing. Empty: only build and test'
+        required: false
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,33 +26,51 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Check the tag
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ -z "$TAG" ] || [ "$TAG" = "v$v" ] || { echo "tag $TAG but package.json says $v"; exit 1; }
       - name: Install
         run: npm ci
-      - name: Check
-        shell: bash
-        run: |
-          for f in main.js preload.js ui/app.js linux.js card.js files.js iphone.js plist.js ytmusic-core.js ytmusic-job.js; do node --check "$f"; done
-          v=$(node -p "require('./package.json').version")
-          tag="${{ inputs.tag || github.ref_name }}"
-          [ "$tag" = "v$v" ] || { echo "tag $tag but package.json says $v"; exit 1; }
+      - name: Test
+        run: npm test
       - name: Build
         run: npx electron-builder --win nsis portable --x64 --publish never
-      - name: Publish
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+      - name: Test the app with an exFAT card
+        shell: pwsh
+        timeout-minutes: 10
         run: |
-          files=(dist/Q2-Sync-Setup-*.exe dist/Q2-Sync-*-portable.exe)
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "Q2 Sync ${TAG#v}" \
-              --notes "Q2 Sync ${TAG#v} for Windows 11. **Q2-Sync-Setup** installs it (Start menu and desktop shortcuts); **portable** is a single exe that runs without installing. Windows SmartScreen may warn because it isn't signed: More info → Run anyway. Changes: see the commits since the last release."
-          fi
+          $ErrorActionPreference = 'Stop'
+          @"
+          create vdisk file="$env:RUNNER_TEMP\card.vhdx" maximum=512 type=expandable
+          select vdisk file="$env:RUNNER_TEMP\card.vhdx"
+          attach vdisk
+          create partition primary
+          format fs=exfat label=Q2TEST quick
+          assign letter=Q
+          "@ | Out-File -Encoding ascii "$env:RUNNER_TEMP\card.txt"
+          diskpart /s "$env:RUNNER_TEMP\card.txt"
+          npm install --no-save playwright-core@1
+          node test/windows-card.js "dist/win-unpacked/Q2 Sync.exe" Q: shots
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test the app with a pretend iPhone
+        run: node test/iphone-app.js "dist/win-unpacked/Q2 Sync.exe" shots
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Q2-Sync-Setup-*.exe
+            dist/Q2-Sync-*-portable.exe
+          if-no-files-found: error
 
-  linux:
-    needs: release
+  ubuntu:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,8 +84,43 @@ jobs:
         run: npm test
       - name: Build
         run: npm run dist:linux
+      - name: Test the app with a pretend iPhone
+        timeout-minutes: 5
+        run: |
+          npm install --no-save playwright-core@1
+          sudo chown root dist/linux-unpacked/chrome-sandbox && sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
+          xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu
+          path: dist/q2-sync_*_amd64.deb
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, ubuntu]
+    if: inputs.tag || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{windows,ubuntu}'
+          merge-multiple: true
+          path: files
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: gh release upload "$TAG" dist/q2-sync_*_amd64.deb --clobber
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l files
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" files/* --clobber
+          else
+            gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Q2 Sync ${TAG#v}" --notes "Q2 Sync ${TAG#v} for Windows 11 and Ubuntu.
+
+          - **Windows:** \`Q2-Sync-Setup\` installs it (Start menu and desktop shortcuts); \`portable\` is a single exe that runs without installing. SmartScreen may warn because it isn't signed: More info → Run anyway.
+          - **Ubuntu 24.04 or later:** \`sudo apt install ./q2-sync_${TAG#v}_amd64.deb\`
+
+          Use the same version on every computer that syncs the card. Changes: see the commits since the last release."
+          fi

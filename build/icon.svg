@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd75a"/><stop offset=".55" stop-color="#fbab26"/><stop offset="1" stop-color="#ee7a14"/></linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".5" stop-color="#ffc85a"/><stop offset="1" stop-color="#d9640a"/></linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c454b"/><stop offset="1" stop-color="#231e23"/></linearGradient>
-    <linearGradient id="pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe59a"/><stop offset="1" stop-color="#f4b63c"/></linearGradient>
-    <linearGradient id="note" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe9bd"/></linearGradient>
-    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#8a3a00" flood-opacity=".45"/></filter>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b79bff"/><stop offset=".55" stop-color="#8460ea"/><stop offset="1" stop-color="#5a35bd"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4d8ff"/><stop offset=".5" stop-color="#ab8cf8"/><stop offset="1" stop-color="#43249a"/></linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ece6fb"/></linearGradient>
+    <linearGradient id="pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bba6f3"/><stop offset="1" stop-color="#8f70e0"/></linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d57e6"/><stop offset="1" stop-color="#4d2bab"/></linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#25105f" flood-opacity=".45"/></filter>
   </defs>
   <circle cx="256" cy="256" r="240" fill="url(#rim)"/>
   <circle cx="256" cy="256" r="233" fill="url(#disc)"/>
