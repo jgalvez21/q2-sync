@@ -65,14 +65,14 @@ function look(u) {
   const l = { busy: true };
   looks.set(u.plug, l);
   (async () => {
-    const dir = posix.join(mountDir(), `mtp:host=${u.host}`), opened = () => mounts().some(m => same(m, u));
+    const dir = posix.join(mountDir(), `mtp:host=${u.host}`), address = `mtp://${encodeURIComponent(u.host)}/`, opened = () => mounts().some(m => same(m, u));
     await returning;
-    await gio(['mount', `mtp://${encodeURIComponent(u.host)}/`], 20000).catch(() => { });
+    await gio(['mount', address], 20000).catch(() => { });
     for (let i = 0; i < 8 && !opened(); i++) await new Promise(r => setTimeout(r, 500));      // it may be opening it already
     if (opened() || !directly()) return;
-    const w = mtp([u.serial, '']);
+    const w = mtp([u.serial, process.env.Q2SYNC_MTP ? '' : address, 'look']);       // GNOME may hold it without showing it
     try {
-      await w.ask(['open', '', 'look']);
+      await w.ask(['open', '']);
       const found = entries(await w.ask(['list', 'DEVICE']));
       if (found.length) l.stores = found;
       l.dir = dir;

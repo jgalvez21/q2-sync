@@ -9,7 +9,7 @@ const STORE = '/tmp/phone-store', SONGS = 9, OTHERS = 300, MB = 10;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'q2usb-')), at = (...p) => path.join(work, ...p);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 Object.assign(process.env, { XDG_RUNTIME_DIR: at('run'), HOME: at('home'), LC_ALL: 'C.UTF-8', Q2SYNC_GVFS: at('run/gvfs') });
-for (const d of ['run/gvfs', 'home', 'songs']) fs.mkdirSync(at(d), { recursive: true });
+for (const d of ['run/gvfs', 'home/.cache', 'songs']) fs.mkdirSync(at(d), { recursive: true });
 fs.chmodSync(at('run'), 0o700);
 for (let i = 0; i < OTHERS; i++) fs.mkdirSync(path.join(STORE, `Music/Artist ${i}`), { recursive: true });
 const android = require('../android'), { copyAll } = require('../copy');

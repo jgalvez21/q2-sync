@@ -165,5 +165,7 @@ jobs:
           - **Windows:** \`Q2-Sync-Setup\` installs it (Start menu and desktop shortcuts); \`portable\` is a single exe that runs without installing. SmartScreen may warn because it isn't signed: More info → Run anyway.
           - **Ubuntu 24.04 or later:** \`sudo apt install ./q2-sync_${TAG#v}_amd64.deb\`
 
-          Use the same version on every computer that syncs the card. Changes: see the commits since the last release."
+          Use the same version on every computer that syncs the card.
+
+          $(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/CHANGES.md?ref=$GITHUB_SHA")"
           fi

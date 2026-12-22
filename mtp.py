@@ -1,8 +1,9 @@
 # Android phones on Linux without GNOME, for android.js: speaks MTP straight to the phone's USB. GNOME lists the
 # folders again for each song; this remembers what it has seen, so a song costs little more than its bytes.
 # The same commands and answers as wpd.cs: a command per line on the input, tabs between fields, and every answer
-# ends with OK or ERR. Ids are 'storage:handle'.   python3 mtp.py SERIAL [GNOME'S ADDRESS OF THE PHONE]
+# ends with OK or ERR. Ids are 'storage:handle'.   python3 mtp.py SERIAL [GNOME'S ADDRESS OF THE PHONE [look]]
 # Only one program can hold the phone, so GNOME's is ended at 'open', and GNOME gets the phone back when this ends.
+# look: only to see the storages of a phone GNOME doesn't show, so it isn't given back.
 # What happened while connecting is left in ~/.cache/q2-sync-phone.log.
 import calendar, ctypes, errno, fcntl, os, signal, socket, struct, subprocess, sys, threading, time
 
@@ -306,14 +307,14 @@ def main():
     held(True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     for s in (signal.SIGINT, signal.SIGHUP): signal.signal(s, signal.SIG_IGN)
-    serial, address = sys.argv[1], (sys.argv[2:] or [''])[0]
+    serial, address, look = sys.argv[1], (sys.argv[2:] or [''])[0], sys.argv[3:] == ['look']
     usb = phone = None
     try:
         for line in commands():
             name, *a = line.decode('utf-8').rstrip('\n').split('\t')
             if name == 'stop': continue         # a song always gets to its end: cut, it may leave the phone waiting
             try:
-                if name == 'open': usb, phone = connect(serial, address, a[1:] == ['look'])
+                if name == 'open': usb, phone = connect(serial, address, look)
                 elif not phone: raise lost('Not connected.')
                 elif name not in ('list', 'mkdir', 'put', 'get', 'rename', 'delete'): raise Failed('0x80004001', 'Not known.')
                 else:
@@ -324,6 +325,6 @@ def main():
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if phone: phone.close(); usb.close(); log('let go of the phone')
-        if address: log('GNOME has it back' if gio('mount', address) else 'GNOME couldn’t take it back')
+        if address and not look: log('GNOME has it back' if gio('mount', address) else 'GNOME couldn’t take it back')
 
 if __name__ == '__main__': main()
