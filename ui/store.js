@@ -287,5 +287,5 @@ const Store = (() => {
       if (p.letter === letter && page) tick();
     });
   }
-  return { start, show, device, tick };
+  return { start, show, device, stop: () => queue().splice(1) };
 })();

@@ -134,6 +134,15 @@ async function answers() {
   assert.equal(read('.q2/store/apps/podcasts.tag'), 'v2');
   await page.waitForFunction(() => !document.querySelector('.s-badge:not(.hidden)'));
 
+  // Stop is for all of them
+  await press('doom');
+  await page.waitForFunction(() => /Downloading \d+%/.test(document.querySelector('#store [data-line=doom]').textContent), null, { timeout: 30000 });
+  await press('radio');
+  await page.click('#stopBtn');
+  await idle();
+  await pill('radio', 'Install');
+  assert.equal(on('.radio') || on('.doom') || on('.q2/store/staging'), false);
+
   await pretend({ slow: false });
   await press('doom');
   await toast('Doom is on your Q2. Find it in Library → Games → Doom.');

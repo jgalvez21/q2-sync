@@ -643,7 +643,7 @@ async function storeJob(letter, work) {
   if (drive.readOnly) return { error: 'the card is read-only' };
   if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
   const stop = new AbortController();
-  const job = { letter, cancelled: false, stream: { destroy: () => stop.abort() } };
+  const job = { letter, cancelled: false, store: true, stream: { destroy: () => stop.abort() } };
   jobs.set(letter, job);
   try { return await work(drive.root, stop.signal); } catch (e) { return job.cancelled ? { cancelled: true } : { error: e.message, offline: !!e.offline }; } finally { jobs.delete(letter); }
 }
@@ -718,12 +718,13 @@ function createLinuxWindow(query) {
 }
 
 if (LINUX) nativeTheme.themeSource = 'dark';
+// Closed during an install from the store: it's stopped, or ends if its files are already changing places.
 // Closed during a copy to a phone: the song gets to its end, the record is written and the phone let go of, unseen.
 // Cut midway, a phone can stay unusable until it's plugged in again. Opened again meanwhile, it starts when that's done.
 let leaving = false, again = false;
 async function leave() {
   leaving = true;
-  const copying = [...jobs.values()].filter(j => /^android:/.test(j.letter) && j.stream);
+  const copying = [...jobs.values()].filter(j => (j.store || /^android:/.test(j.letter)) && j.stream);
   for (const job of jobs.values()) { job.cancelled = true; if (job.convert) job.convert.abandon(); }
   for (const job of copying) job.stream.destroy(new Error('Stopped'));
   const over = (async () => {

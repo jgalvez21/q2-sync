@@ -481,7 +481,7 @@ $('forgetBtn').addEventListener('click', async () => {
 });
 $('previewBtn').addEventListener('click', () => go(true));
 $('syncBtn').addEventListener('click', () => go(false));
-$('stopBtn').addEventListener('click', () => { window.q2.cancel($('driveSelect').value); setStatus('Stopping…'); });
+$('stopBtn').addEventListener('click', () => { Store.stop(); window.q2.cancel($('driveSelect').value); setStatus('Stopping…'); });
 
 async function ejectOrMount() {
   const d = chosen();
