@@ -83,6 +83,7 @@ async function refreshDrives(prefer) {
   renderDevice();
   refreshAac();
   refreshFw();
+  await Store.device();
   if (!running()) await refreshYtm();
 }
 
@@ -310,6 +311,7 @@ function updateButtons() {
   $('ytmFixBtn').disabled = on || !hasDrive;
   $('ytmInstallBtn').disabled = on || !hasDrive;
   $('fwBtn').disabled = on || !hasDrive;
+  $('storeEject').disabled = on || !hasDrive || isPhone();
   $('forgetBtn').disabled = on || !hasDrive;
   if (LINUX) { $('toolEject').disabled = on || !hasDrive || isPhone(); $('sideRefresh').disabled = on; }
 }
@@ -428,7 +430,7 @@ $('copyReport').addEventListener('click', async () => {
 window.q2.on('drives-changed', () => refreshDrives());
 
 $('phoneApp').addEventListener('change', () => { settings[chosen().android ? 'phoneStorage' : 'phoneApp'] = $('phoneApp').value; persist(); refreshDrives(); });
-$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshAac(); refreshYtm(); refreshFw(); });
+$('driveSelect').addEventListener('change', () => { persist(); renderDevice(); refreshAac(); refreshYtm(); refreshFw(); Store.device(); });
 $('kind').addEventListener('change', async () => {
   const d = chosen();
   settings.kinds = { ...settings.kinds, [d.id]: $('kind').value };
@@ -502,6 +504,23 @@ async function ejectOrMount() {
 }
 $('ejectBtn').addEventListener('click', ejectOrMount);
 
+// ---------------------------------------------------------------- pages
+// Linux: the sidebar's. Windows: the tabs', where Sync is everything but the store.
+function showView(view) {
+  document.body.dataset.view = view;
+  for (const b of document.querySelectorAll('#nav .side-item, #tabs .tab')) {
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  document.querySelector('main').scrollTop = 0;
+  Store.show(view);
+}
+function startPages() {
+  if (LINUX) document.querySelector('.pathbar').after($('searchBox')); else $('tabs').append($('searchBox'));
+  Store.start();
+  for (const b of document.querySelectorAll('#nav .side-item, #tabs .tab')) b.addEventListener('click', () => showView(b.dataset.view));
+  showView('sync');
+}
+
 // ---------------------------------------------------------------- Linux window
 function icon(id) { const i = $(id).cloneNode(true); i.removeAttribute('id'); i.removeAttribute('class'); return i; }
 function renderLinux(d) {
@@ -529,14 +548,6 @@ function renderLinux(d) {
   if (!drives.length) { const p = document.createElement('div'); p.className = 'side-empty'; p.textContent = 'None connected'; list.appendChild(p); }
 }
 
-function showView(view) {
-  document.body.dataset.view = view;
-  for (const b of document.querySelectorAll('#nav .side-item')) {
-    if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  }
-  document.querySelector('main').scrollTop = 0;
-}
-
 function startLinux(init) {
   if (init.desktop.font) document.documentElement.style.setProperty('--desktop-font', `"${init.desktop.font.replace(/["\\]/g, '')}"`);
   document.body.classList.toggle('buttons-left', init.desktop.buttonsLeft);
@@ -545,8 +556,6 @@ function startLinux(init) {
   glass($('glass').checked);
   $('glass').addEventListener('change', () => { settings.glass = $('glass').checked; glass(settings.glass); window.q2.saveSettings(settings); });
   $('ytmAutoRow').firstElementChild.textContent = 'Check for a newer player after every sync';
-  showView('sync');
-  for (const b of document.querySelectorAll('#nav .side-item')) b.addEventListener('click', () => showView(b.dataset.view));
   for (const b of document.querySelectorAll('.light')) b.addEventListener('click', () => window.q2.windowButton(b.dataset.action));
   // The window's buttons turn grey while another window is in use
   const active = () => document.body.classList.toggle('inactive', !document.hasFocus());
@@ -594,6 +603,7 @@ function startLinux(init) {
   $('allDrives').checked = !!settings.allDrives;
   $('ytmAuto').checked = settings.ytmAuto !== false;
   if (LINUX) startLinux(init);
+  startPages();
   renderSource();
   await refreshDrives(settings.drive);
 })();

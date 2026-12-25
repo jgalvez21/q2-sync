@@ -15,6 +15,7 @@ const { copyAll, BATCH_BYTES } = require('./copy');
 const local = require('./files');
 const iphone = require('./iphone');
 const firmware = require('./firmware');
+const store = require('./store');
 const android = require('./android');
 const LINUX = process.platform === 'linux';
 const linux = LINUX ? require('./linux') : null;
@@ -605,6 +606,70 @@ async function fwInstall(letter) {
   } catch (e) { return job.cancelled ? { cancelled: true } : { error: e.message }; } finally { jobs.delete(letter); }
 }
 
+// ------------------------------------------------------------ Q2 Store (store.js)
+const YTM = { key: 'ytmusic', id: 'ytmusic', kind: 'app', name: 'YouTube Music', owner: 'jgalvez21', repo: 'jgalvez21/q2-ytmusic', dir: '.ytmusic', bin: '.ytmusic/q2-ytmusic', keep: [] };
+const storeDir = () => path.join(app.getPath('userData'), 'store');
+const storeItems = async force => { const c = await store.catalogue({ cacheDir: storeDir(), force }); return { ...c, items: [YTM, ...c.items] }; };
+async function storeItem(key) {
+  const { items } = key === YTM.key ? { items: [YTM] } : await storeItems();
+  const item = items.find(i => i.key === key);
+  if (!item) throw new Error('it’s no longer in the store');
+  return { item, items };
+}
+async function storeCatalogue(force) {
+  const texts = require('./store-text.json');
+  let c;
+  try { c = await storeItems(force); } catch (e) { c = { items: [YTM], sheet: null, offline: e.message }; }
+  return { ...c, items: c.items.map(({ key, id, kind, name, owner, repo, icon, version, dropped }) => ({ ...(kind === 'theme' ? {} : texts[id]), key, id, kind, name, owner, repo, icon, version, dropped })) };
+}
+
+// What's on the card: {key: {version, row, root, update}}. With check, GitHub is asked for what's new.
+async function storeState(letter, check) {
+  const drive = q2CardOf(letter);
+  if (!drive) return {};
+  const { items } = await storeItems().catch(() => ({ items: [YTM] }));
+  const rest = items.filter(i => i !== YTM);
+  let found = await store.installed(drive.root, rest);
+  if (check) found = await store.updates(found, rest);
+  const y = await ytmStatus(letter);
+  if (y.present) found[YTM.key] = { version: null, row: 'streaming', ...(y.older ? { update: require('./ytmusic-core').VERSIONS.app.version } : {}) };
+  return found;
+}
+
+// A job like a sync, so the card isn't synced or ejected meanwhile, and Stop works.
+async function storeJob(letter, work) {
+  const drive = q2CardOf(letter);
+  if (!drive) return { error: 'no Q2 card chosen' };
+  if (drive.readOnly) return { error: 'the card is read-only' };
+  if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
+  const stop = new AbortController();
+  const job = { letter, cancelled: false, stream: { destroy: () => stop.abort() } };
+  jobs.set(letter, job);
+  try { return await work(drive.root, stop.signal); } catch (e) { return job.cancelled ? { cancelled: true } : { error: e.message, offline: !!e.offline }; } finally { jobs.delete(letter); }
+}
+const storeInstall = (letter, key) => storeJob(letter, async (root, signal) => {
+  const { item } = await storeItem(key);
+  let step = '', started = 0, last = 0;
+  return store.install(root, item, { signal, onProgress: (s, done, total) => {
+    const now = Date.now();
+    if (s !== step) { step = s; started = now; } else if (now - last < 120 && done < total) return;
+    last = now;
+    const secs = (now - started) / 1000, speed = secs > 0.5 ? done / secs : 0;
+    send('progress', { letter, store: key, step: s, title: s === 'copy' ? `Copying ${item.name} to the card` : `Downloading ${item.name}`, file: `By ${item.owner}`,
+      done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
+  } });
+});
+async function storeRemove(letter, key) {
+  let it;
+  try { it = await storeItem(key); } catch (e) { return { error: e.message }; }
+  const { item, items } = it, theme = item.kind === 'theme';
+  const r = await ask({ type: 'warning', message: `Remove ${item.name} from the Q2?`, buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+    detail: theme ? 'You can install it again whenever you like.'
+      : item.shared ? 'Your Rockbox settings and your music stay.' : 'This deletes the app and everything saved in its folder on the card: sign-in, settings and downloads. Your music stays.' });
+  if (r.response !== 0) return { cancelled: true };
+  return storeJob(letter, async root => { await store.remove(root, item, items); return { removed: true }; });
+}
+
 // ------------------------------------------------------------ window
 function accent() {
   try { const a = systemPreferences.getAccentColor(); if (a) return '#' + a.slice(0, 6); } catch { }
@@ -738,6 +803,12 @@ else {
     ipcMain.handle('fw-status', (_e, letter) => fwStatus(letter));
     ipcMain.handle('fw-install', (_e, letter) => fwInstall(letter));
     ipcMain.handle('fw-notes', async () => { try { await shell.openExternal((await firmware.latest()).notes); } catch { } });
+    ipcMain.handle('store-catalogue', (_e, force) => storeCatalogue(force));
+    ipcMain.handle('store-state', (_e, letter, check) => storeState(letter, check));
+    ipcMain.handle('store-install', (_e, letter, key) => storeInstall(letter, key));
+    ipcMain.handle('store-remove', (_e, letter, key) => storeRemove(letter, key));
+    ipcMain.handle('store-picture', async (_e, key) => { try { return await store.screenshot((await storeItem(key)).item, { cacheDir: storeDir() }); } catch { return null; } });
+    ipcMain.handle('store-source', async (_e, key) => { try { await shell.openExternal(`https://github.com/${(await storeItem(key)).item.repo}`); } catch { } });
     ipcMain.handle('ytm-install', (_e, letter) => ytmInstall(letter));
     ipcMain.handle('ytm-status', (_e, letter) => ytmStatus(letter));
     ipcMain.handle('ytm-update', (_e, letter, force) => ytmPrepare(letter, force));

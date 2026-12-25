@@ -6,6 +6,7 @@
 <title>Q2 Sync</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="linux.css">
+<link rel="stylesheet" href="store.css">
 <script src="platform.js"></script>
 </head>
 <body>
@@ -30,6 +31,12 @@
     <button class="side-item" data-view="youtube"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.6 5.6v4.8L10.6 8z"/></svg>YouTube Music</button>
     <button class="side-item" data-view="firmware"><svg viewBox="0 0 16 16"><path d="M8 2v7.5M4.8 6.5 8 9.7l3.2-3.2M2.5 11v2.5h11V11"/></svg>Q2 Firmware</button>
     <button class="side-item" data-view="options"><svg viewBox="0 0 16 16"><path d="M2 4.5h6.5M12.5 4.5H14M2 11.5h1.5M7.5 11.5H14"/><circle cx="10.5" cy="4.5" r="1.8"/><circle cx="5.5" cy="11.5" r="1.8"/></svg>Options</button>
+    <div class="side-heading">Q2 Store</div>
+    <button class="side-item" data-view="discover"><svg viewBox="0 0 16 16"><path d="M8 1.8l1.9 4 4.3.6-3.1 3 .7 4.3L8 11.7l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg>Discover</button>
+    <button class="side-item" data-view="apps"><svg viewBox="0 0 16 16"><path d="M2.5 2.500h4v4h-4zM9.5 2.500h4v4h-4zM2.5 9.500h4v4h-4zM9.5 9.500h4v4h-4z"/></svg>Apps</button>
+    <button class="side-item" data-view="games"><svg viewBox="0 0 16 16"><path d="M5 4.500h6a3.5 3.5 0 0 1 3.5 3.500v1.500a2 2 0 0 1-3.7 1H5.200a2 2 0 0 1-3.7-1V8A3.5 3.5 0 0 1 5 4.500zM5 6.500v2.500M3.8 7.800h2.500M10.5 7h.01M11.8 8.500h.01"/></svg>Games</button>
+    <button class="side-item" data-view="themes"><svg viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 0 12c1.5 0 1.5-1.2 1-2-.6-1 .1-2 1.2-2H12a2 2 0 0 0 2-2C14 4.5 11.3 2 8 2zM5 7h.01M7.5 5h.01M10.5 5.800h.01"/></svg>Themes</button>
+    <button class="side-item" data-view="installed"><svg viewBox="0 0 16 16"><path d="M8 2v7M5 6.3 8 9.300l3-3M2.5 11v2.500h11V11"/></svg>Installed<span class="s-badge hidden" title="Updates"></span></button>
   </nav>
   <div class="side-heading">Devices</div>
   <div id="cardList" role="radiogroup" aria-label="Devices"></div>
@@ -48,6 +55,20 @@
     <button class="light close" data-action="close" title="Close" aria-label="Close"><svg viewBox="0 0 14 14"><path d="m4.5 4.5 5 5m0-5-5 5"/></svg></button>
   </div>
 </div>
+
+<!-- Windows only: what the sidebar has on Linux -->
+<nav class="tabs" id="tabs">
+  <button class="tab" data-view="sync">Sync</button>
+  <span class="tab-line"></span>
+  <span class="tab-name">Q2 Store</span>
+  <button class="tab" data-view="discover">Discover</button>
+  <button class="tab" data-view="apps">Apps</button>
+  <button class="tab" data-view="games">Games</button>
+  <button class="tab" data-view="themes">Themes</button>
+  <button class="tab" data-view="installed">Installed<span class="s-badge hidden" title="Updates"></span></button>
+</nav>
+<!-- In the toolbar on Linux, next to the tabs on Windows (app.js) -->
+<label class="search" id="searchBox"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.3 10.3 14 14"/></svg><input type="text" id="storeSearch" spellcheck="false" placeholder="Search apps, games and themes" aria-label="Search apps, games and themes"></label>
 
 <main>
   <!-- Device -->
@@ -186,10 +207,14 @@
     <ul id="detailList"></ul>
     <button class="btn" id="copyReport">Copy details</button>
   </details>
+
+  <!-- Q2 Store (store.js) -->
+  <section class="store" id="store" aria-live="off"></section>
 </main>
 
 <footer class="actions">
   <div class="status ellipsis" id="status">Ready</div>
+  <button class="btn" id="storeEject">Eject</button>
   <button class="btn" id="previewBtn">Preview</button>
   <button class="btn hidden" id="stopBtn">Stop</button>
   <button class="btn accent" id="syncBtn">
@@ -207,6 +232,7 @@
 
 <div class="toast hidden" id="toast"><div class="toast-dot"></div><div id="toastText"></div></div>
 
+<script src="store.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

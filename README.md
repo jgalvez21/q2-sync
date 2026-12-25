@@ -17,6 +17,7 @@ USB drive, to a music app on an **iPhone** or to an **Android** phone.
 - Safe copies (temporary `.q2part` file, renamed when complete), free-space check, FAT32 4 GB limit handling
 - Safe **Eject** button
 - Optional **FLAC to AAC** copies, chosen for each device, to fit more music and copy faster (see below)
+- **Q2 Store**: installs, updates and removes the Q2's apps, games and themes on the card (see below)
 - **Q2 Pod firmware**: puts the latest update on the card, checked, ready to install on the Q2 (see below)
 - **YouTube Music Premium Audio** for [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic): prepares
   YouTube's player for the card so the Q2 can play 256 kbps AAC (see below)
@@ -92,6 +93,24 @@ copies through GNOME, slower, and Details say why (`Q2SYNC_DIRECT=0` always does
 Portable Devices (`wpd.cs`, which PowerShell compiles when a phone is looked for), tested with a pretend phone only.
 
 MTP can't set a song's date, so the record also keeps the one the phone gave it.
+
+## Q2 Store
+
+Discover, Apps, Games, Themes and Installed show the list of Q2 Pod's own App Store
+([sources.list](https://github.com/DiamondBond/q2-pod/blob/main/sources.list) and
+[q2-pod-themes](https://github.com/DiamondBond/q2-pod-themes)), plus YouTube Music, and install from the computer to the
+card in a reader or to the Q2 in USB storage mode.
+
+- Each app comes from its author's latest GitHub release. The download has to match the size and SHA-256 GitHub recorded,
+  hold only safe files of that app, and read back the same from the card. Only then does it replace the old one, and if
+  a step fails the old one goes back. GitHub allows 60 of these questions an hour from one internet connection.
+- Files and records are the ones the Q2's App Store makes (`.<id>/` or `.q2/apps/<id>/`, `.q2/store/apps/<id>.tag`), so
+  the Q2 can update and remove them too. Needs Q2 Pod 2.0.6 or later.
+- An update keeps what the app saved. Remove deletes its whole folder, with its sign-in and downloads.
+- Apps are made by other people and can read and change the card. The store says which ones run as root.
+- The language packs aren't listed: the Q2 installs those in System settings → Language.
+
+`store.js` does the work, `store-text.json` has the descriptions, and `ui/store.js` draws it.
 
 ## Q2 Pod firmware
 

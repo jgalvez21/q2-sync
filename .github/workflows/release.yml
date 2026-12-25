@@ -58,6 +58,10 @@ jobs:
         run: |
           node test/firmware-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
         timeout-minutes: 5
+      - name: Test the app's store on the exFAT card
+        run: |
+          node test/store-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
+        timeout-minutes: 5
       - name: Check the Android part against Windows
         run: node test/wpd-check.js
         timeout-minutes: 3
@@ -128,7 +132,14 @@ jobs:
         run: |
           sudo mkdir -p /mnt/q2card && sudo chown "$USER" /mnt/q2card
           xvfb-run -a node test/firmware-app.js dist/linux-unpacked/q2-sync shots /mnt/q2card
+      - name: Test the app's store on a card
+        timeout-minutes: 5
+        run: xvfb-run -a node test/store-app.js dist/linux-unpacked/q2-sync shots /mnt/q2card
       # Only reported: GitHub may be busy for its own machines
+      - name: Install from the real store
+        continue-on-error: true
+        timeout-minutes: 4
+        run: node test/real-store.js
       - name: Check Q2 Pod's real latest release
         continue-on-error: true
         run: |

@@ -1,0 +1,80 @@
+/* Q2 Store: the same on both systems, with each one's cards, buttons and colours. */
+body:not(.store) :is(#store, #searchBox, #storeEject),
+body.store main > :not(#store),
+body.store :is(#syncBtn, #previewBtn, .pathbar) { display: none; }
+#store { display: flex; flex-direction: column; gap: 10px; }
+
+/* Windows' tabs, and the search next to them */
+.linux .tabs { display: none; }
+.tabs { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 24px 8px; }
+.tab {
+  position: relative; height: 34px; padding: 0 11px; font: inherit; color: var(--text); background: none; border: 0; border-radius: 5px; outline: none;
+  display: flex; align-items: center; gap: 7px; white-space: nowrap;
+}
+.tab:hover { background: var(--control); }
+.tab:focus-visible { outline: 2px solid var(--text); }
+.tab[aria-current] { font-weight: 600; }
+.tab[aria-current]::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: 2px; height: 3px; border-radius: 3px; background: var(--accent); }
+.tab-line { width: 1px; height: 18px; margin: 0 6px; background: var(--track); }
+.tab-name { margin-right: 4px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+@media (max-width: 780px) { .tab-name { display: none; } }
+.search { display: flex; align-items: center; min-width: 0; position: relative; flex: 1; }
+.search svg { position: absolute; left: 11px; pointer-events: none; color: var(--text-2); }
+.search input[type=text] { width: 100%; padding-left: 34px; }
+.tabs .search { flex: 0 1 270px; margin-left: auto; }
+.linux .search input[type=text] { padding-left: 36px; font: inherit; }
+.linux .toolbar .search { -webkit-app-region: no-drag; }
+.s-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center; color: #fff; background: var(--accent); }
+.linux .s-badge { color: #06293a; }
+.tab .s-badge { margin: 0; }
+
+.s-head { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 4px; }
+#store h1, #store h2 { margin: 0; }
+#store h2 { font-size: 17px; line-height: 24px; font-weight: 700; }
+#store h1 { font-size: 26px; line-height: 34px; font-weight: 700; }
+html:not(.linux) #store :is(h1, h2) { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-weight: 600; }
+.s-link { padding: 4px 6px; font: inherit; color: var(--accent); background: none; border: 0; border-radius: 5px; outline: none; }
+.s-link:hover { text-decoration: underline; }
+.s-link:focus-visible { outline: 2px solid var(--accent); }
+html:not(.linux) .s-link { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+
+.s-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.s-themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 860px) { .linux .s-themes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.s-app { position: relative; display: flex; align-items: center; gap: 13px; height: 80px; padding: 0 14px; }
+.s-name { font-weight: 600; }
+.s-open { position: absolute; inset: 0; background: none; border: 0; border-radius: var(--radius); outline: none; }
+.s-open:hover { background: var(--control); }
+.s-open:focus-visible { outline: 2px solid var(--accent); }
+.s-app > :not(.s-open), .s-theme > :not(.s-open) { position: relative; pointer-events: none; }
+.btn.s-pill { pointer-events: auto; min-width: 88px; flex: none; padding: 0 12px; }
+.btn.s-pill:disabled { pointer-events: none; }
+.linux .btn.s-pill { font-size: 14px; }
+/* The store's sheet: 8 squares of 40 px across */
+.s-icon { width: 52px; height: 52px; flex: none; }
+.s-icon.big { width: 84px; height: 84px; }
+.s-square { --px: 52px; background: var(--store-icons, none) calc(var(--x) * var(--px) * -1) calc(var(--y) * var(--px) * -1) / calc(var(--px) * 8) auto no-repeat; }
+.s-square.big { --px: 84px; }
+.s-app > .s-bar { position: absolute; left: 79px; right: 14px; bottom: 7px; height: 4px; }
+.s-theme { position: relative; padding: 0; overflow: hidden; }
+.s-shot { aspect-ratio: 758 / 320; background: var(--control) center / cover no-repeat; }
+#store > .s-shot { border-radius: var(--radius); flex: none; }
+.s-theme-foot { display: flex; align-items: center; gap: 8px; padding: 9px 10px 10px 14px; }
+.s-theme > .s-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; }
+
+.s-feature { display: flex; align-items: center; gap: 20px; padding: 20px 22px; }
+.s-feature .desc { white-space: normal; font-size: 14px; line-height: 20px; }
+.s-feature .s-bar { margin-top: 10px; }
+.s-buttons { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.s-text { font-size: 15px; line-height: 22px; }
+.s-fact { min-height: 0; }
+.s-fact > .desc { width: 110px; flex: none; }
+.s-fact .s-link { margin: -4px -6px; }
+.s-back { align-self: flex-start; min-width: 0; }
+.s-chip[aria-pressed=true] { background: var(--text); color: var(--bg-fallback); border-color: transparent; }
+.s-chip { min-width: 0; }
+.s-connect, .s-note { display: flex; align-items: center; gap: 16px; }
+.s-note .btn { margin-left: auto; }
+.s-empty { padding: 70px 0; text-align: center; color: var(--text-2); }
+@media (max-width: 700px) { .tab { padding: 0 8px; } .tab[aria-current]::after { left: 8px; right: 8px; } }
+.s-app .desc { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 16px; }
