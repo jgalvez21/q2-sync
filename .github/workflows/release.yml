@@ -208,7 +208,7 @@ jobs:
           else
             gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Q2 Sync ${TAG#v}" --notes "Q2 Sync ${TAG#v} for Windows 11 and Ubuntu.
 
-          - **Windows:** open \`Q2-Sync-${TAG#v}-Windows.zip\` and double-click the .msi inside. SmartScreen may warn because it isn't signed: More info → Run anyway. If you had Q2 Sync 1.7.0 or older from its Setup .exe, remove that one in Settings → Apps: your settings stay.
+          - **Windows:** open \`Q2-Sync-${TAG#v}-Windows.zip\` and double-click the .msi inside. SmartScreen may warn because it isn't signed: More info → Run anyway. If you have Q2 Sync from its Setup .exe (1.7.0 or older), remove it first in Settings → Apps: your settings stay.
           - **Ubuntu 24.04 or later:** unzip \`Q2-Sync-${TAG#v}-Ubuntu.zip\`, then \`sudo apt install ./q2-sync_${TAG#v}_amd64.deb\` in that folder.
 
           Use the same version on every computer that syncs the card.
