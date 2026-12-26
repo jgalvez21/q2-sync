@@ -60,13 +60,7 @@
       ],
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
+          "target": "msi",
           "arch": [
             "x64"
           ]
@@ -75,18 +69,13 @@
       "icon": "build/icon.ico",
       "signAndEditExecutable": false
     },
-    "nsis": {
+    "msi": {
       "oneClick": true,
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Q2 Sync",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "artifactName": "Q2-Sync-Setup-${version}.exe"
-    },
-    "portable": {
-      "artifactName": "Q2-Sync-${version}-portable.exe"
+      "artifactName": "Q2-Sync-${version}-Windows.msi"
     },
     "linux": {
       "extraResources": [

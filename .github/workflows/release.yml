@@ -1,7 +1,9 @@
 name: Release
 # Q2 Sync for Windows 11 and Ubuntu, always both: built and tested on GitHub's machines, and published
 # together as one release only if both pass. Pushing a tag vX.Y.Z publishes; running this workflow
-# publishes the tag given, or only builds and tests without one (the files are in the run's artifacts).
+# publishes the tag given, or only builds and tests without one (the files are in the run's artifacts, and
+# with draft also in a draft release, which only the repository's owner sees).
+# One ZIP for each system, named with the version and the system: an .msi for Windows, a .deb for Ubuntu.
 on:
   push:
     tags: ['v*']
@@ -10,6 +12,10 @@ on:
       tag:
         description: 'Tag to release (vX.Y.Z, the version in package.json), made if missing. Empty: only build and test'
         required: false
+      draft:
+        description: 'Without a tag: also leave the files in a draft release'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,7 +42,7 @@ jobs:
       - name: Test
         run: npm test
       - name: Build
-        run: npx electron-builder --win nsis portable --x64 --publish never
+        run: npx electron-builder --win msi --x64 --publish never
       - name: Test the app with an exFAT card
         shell: pwsh
         timeout-minutes: 10
@@ -62,6 +68,28 @@ jobs:
         run: |
           node test/store-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
         timeout-minutes: 5
+      - name: Install the .msi, test what it installed and remove it
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
+          function Msi($what) {
+            $p = Start-Process msiexec -ArgumentList $what, "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -Wait -PassThru
+            if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec $what ended with $($p.ExitCode)" }
+          }
+          $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
+          Msi '/i'
+          foreach ($l in $links) { if (!(Test-Path $l)) { throw "no shortcut: $l" } }
+          $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
+          "Installed: $exe"
+          if (!(Test-Path $exe)) { throw 'the shortcut leads nowhere' }
+          node test/store-app.js $exe shots Q:
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Msi '/i'      # again over itself, as an update does
+          if (!(Test-Path $exe)) { throw 'gone after installing again' }
+          Msi '/x'
+          foreach ($f in @($exe) + $links) { if (Test-Path $f) { throw "left after removing: $f" } }
       - name: Check the Android part against Windows
         run: node test/wpd-check.js
         timeout-minutes: 3
@@ -78,12 +106,13 @@ jobs:
         with:
           name: windows-screenshots
           path: shots
+      - name: ZIP
+        shell: pwsh
+        run: $f = Get-Item dist/Q2-Sync-*-Windows.msi; Compress-Archive $f ($f.FullName -replace 'msi$', 'zip')
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: |
-            dist/Q2-Sync-Setup-*.exe
-            dist/Q2-Sync-*-portable.exe
+          path: dist/Q2-Sync-*-Windows.zip
           if-no-files-found: error
 
   ubuntu:
@@ -144,15 +173,17 @@ jobs:
         continue-on-error: true
         run: |
           node -e "const f = require('./firmware'); (async () => { const r = await f.latest(); console.log(r); console.log('checked', f.check(await f.download(r, {}))); })().catch(e => { console.error(e); process.exit(1); })"
+      - name: ZIP
+        run: cd dist && zip -0 "Q2-Sync-$(node -p "require('../package.json').version")-Ubuntu.zip" q2-sync_*_amd64.deb
       - uses: actions/upload-artifact@v4
         with:
           name: ubuntu
-          path: dist/q2-sync_*_amd64.deb
+          path: dist/Q2-Sync-*-Ubuntu.zip
           if-no-files-found: error
 
   publish:
     needs: [windows, ubuntu]
-    if: inputs.tag || github.ref_type == 'tag'
+    if: inputs.tag || inputs.draft || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -168,13 +199,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l files
+          if [ -z "$TAG" ]; then
+            gh release create "draft-$GITHUB_RUN_ID" files/* --draft --target "$GITHUB_SHA" --title "Files of build $GITHUB_RUN_ID" --notes "Only a test build."
+            exit
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" files/* --clobber
           else
             gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Q2 Sync ${TAG#v}" --notes "Q2 Sync ${TAG#v} for Windows 11 and Ubuntu.
 
-          - **Windows:** \`Q2-Sync-Setup\` installs it (Start menu and desktop shortcuts); \`portable\` is a single exe that runs without installing. SmartScreen may warn because it isn't signed: More info → Run anyway.
-          - **Ubuntu 24.04 or later:** \`sudo apt install ./q2-sync_${TAG#v}_amd64.deb\`
+          - **Windows:** open \`Q2-Sync-${TAG#v}-Windows.zip\` and double-click the .msi inside. SmartScreen may warn because it isn't signed: More info → Run anyway. If you had Q2 Sync 1.7.0 or older from its Setup .exe, remove that one in Settings → Apps: your settings stay.
+          - **Ubuntu 24.04 or later:** unzip \`Q2-Sync-${TAG#v}-Ubuntu.zip\`, then \`sudo apt install ./q2-sync_${TAG#v}_amd64.deb\` in that folder.
 
           Use the same version on every computer that syncs the card.
 

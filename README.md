@@ -158,11 +158,14 @@ Nothing is sent anywhere but YouTube, and the player only goes to your card. Mir
 card's hidden app folders (`.ytmusic`, `.q2`…) alone.
 
 ## Download
-From [Releases](https://github.com/jgalvez21/q2-sync/releases): `Q2-Sync-Setup-x.y.z.exe` installs it
-with Start menu and desktop shortcuts, or `Q2-Sync-x.y.z-portable.exe` is a single exe, no install.
-SmartScreen may warn because it isn't signed: **More info → Run anyway**.
+From [Releases](https://github.com/jgalvez21/q2-sync/releases), one ZIP for each system:
 
-On Ubuntu 24.04 or later: `sudo apt install ./q2-sync_x.y.z_amd64.deb`. There's no AppImage because
+- **Windows:** `Q2-Sync-x.y.z-Windows.zip` has an `.msi` that installs it for you, without administrator rights, with
+  Start menu and desktop shortcuts. SmartScreen may warn because it isn't signed: **More info → Run anyway**. Up to
+  1.7.0 it was a Setup `.exe`: remove that one in Settings → Apps, or both stay installed. Your settings stay.
+- **Ubuntu 24.04 or later:** unzip `Q2-Sync-x.y.z-Ubuntu.zip` and run `sudo apt install ./q2-sync_x.y.z_amd64.deb`.
+
+There's no AppImage because
 Ubuntu's AppArmor rules stop Electron's sandbox in one. FAT and exFAT cards can't hold `: ? " * < > |` or a
 final dot in a name, so there those characters become `_` (and the dot goes) in the copy on the card.
 
@@ -173,7 +176,7 @@ A release is built on GitHub's machines: **Actions → Release → Run workflow*
 ```
 npm install
 npm test
-npx electron-builder --win portable --x64
+npx electron-builder --win msi --x64   # on Windows
 npm run dist:linux   # installs in /opt/q2-sync: Chromium's sandbox can't start from a path with a space
 ```
 
