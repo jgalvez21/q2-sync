@@ -4,7 +4,8 @@ param([string]$Shots)
 $ErrorActionPreference = 'Stop'
 $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
 $dir = "$env:LOCALAPPDATA\Programs\q2-sync"
-$list = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+# Windows lists the .msi in one or the other, by the account
+$list = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $settings = "$env:APPDATA\q2-sync\kept-by-the-test.json"
 function Entries() { @(Get-ChildItem $list -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DisplayName') -like 'Q2 Sync*' }) }
 function Setup() {
@@ -19,7 +20,7 @@ function Over($what) {
   "---- $what"
   New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null; 'kept' | Set-Content $settings
   test/msi-ui.ps1 -Msi $msi -Shots $Shots -Do install
-  $e = Entries
+  $e = @(Entries)
   if ($e.Count -ne 1 -or $e[0].Name -eq $old.Name) { throw "entries: $($e.Name -join ', ')" }
   if (Test-Path "$dir\Uninstall Q2 Sync.exe") { throw 'the old uninstaller is still there' }
   if (!(Test-Path $settings)) { throw 'the settings are gone' }
@@ -31,7 +32,7 @@ function Over($what) {
   }
   "$n files are this version's"
   test/msi-ui.ps1 -Msi $msi -Shots $Shots -Do remove
-  if ((Test-Path "$dir\Q2 Sync.exe") -or (Entries).Count) { throw 'left after removing' }
+  if ((Test-Path "$dir\Q2 Sync.exe") -or @(Entries).Count) { throw 'left after removing' }
 }
 gh release download v1.7.0 -p '*etup*.exe' -D old
 Setup; Over 'over the old Setup'
