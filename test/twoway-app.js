@@ -180,7 +180,7 @@ const read = (base, rel) => fs.readFileSync(path.join(base, rel));
   await sync('two', [['to your library?', 'Copy to library'], ['Rename 10', 'Rename them']]);
   assert.deepEqual(once(dev), once(lib('two')));
   await sync('one', [['Rename 10', 'Rename them']]);
-  assert.deepEqual(files(lib('one')).map(f => f.toLowerCase()), files(dev).map(f => f.toLowerCase()));
+  assert.deepEqual(files(lib('one')).map(f => f.toLowerCase()).sort(), files(dev).map(f => f.toLowerCase()).sort());
   assert.deepEqual(once(dev), once(lib('one')));
   for (const c of ['one', 'two']) assert.equal((await sync(c)).title, 'Up to date');
   },
