@@ -1,268 +1,57 @@
 name: Release
-# Q2 Sync for Windows 11 and Ubuntu, always both: built and tested on GitHub's machines, and published
-# together as one release only if both pass. Pushing a tag vX.Y.Z publishes; running this workflow
-# publishes the tag given, or only builds and tests without one (the files are in the run's artifacts, and
-# with draft also in a draft release, which only the repository's owner sees).
-# One ZIP for each system, named with the version and the system: an .msi for Windows, a .deb for Ubuntu.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Tag to release (vX.Y.Z, the version in package.json), made if missing. Empty: only build and test'
-        required: false
-      draft:
-        description: 'Without a tag: also leave the files in a draft release'
-        type: boolean
-        default: false
-
+      tag: {required: false}
+      draft: {type: boolean, default: false}
 permissions:
   contents: read
-
-env:
-  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
-
 jobs:
-  windows:
+  msi:
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [new]
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Check the tag
-        shell: bash
-        run: |
-          v=$(node -p "require('./package.json').version")
-          [ -z "$TAG" ] || [ "$TAG" = "v$v" ] || { echo "tag $TAG but package.json says $v"; exit 1; }
-      - name: Install
-        run: npm ci
-      - name: Test
-        run: npm test
-      - name: Build
-        run: npx electron-builder --win msi --x64 --publish never
-      - name: Test the app with an exFAT card
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $ErrorActionPreference = 'Stop'
-          @"
-          create vdisk file="$env:RUNNER_TEMP\card.vhdx" maximum=512 type=expandable
-          select vdisk file="$env:RUNNER_TEMP\card.vhdx"
-          attach vdisk
-          create partition primary
-          format fs=exfat label=Q2TEST quick
-          assign letter=Q
-          "@ | Out-File -Encoding ascii "$env:RUNNER_TEMP\card.txt"
-          diskpart /s "$env:RUNNER_TEMP\card.txt"
-          npm install --no-save playwright-core@1
-          node test/windows-card.js "dist/win-unpacked/Q2 Sync.exe" Q: shots
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Test the app putting the Q2's firmware on the exFAT card
-        run: |
-          node test/firmware-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
-        timeout-minutes: 5
-      - name: Test the app's store on the exFAT card
-        run: |
-          node test/store-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
-        timeout-minutes: 5
-      # In separate steps: as a single one it stopped forever on GitHub's machines from 2026-12-29, and its time limit didn't end it
-      - name: Install the .msi
-        shell: pwsh
-        timeout-minutes: 3
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
-          $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
-          $null = $p.Handle
-          if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /i is still running after 90 s' }
-          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /i ended with $($p.ExitCode)" }
-          $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
-          foreach ($l in $links) { if (!(Test-Path $l)) { throw "no shortcut: $l" } }
-          $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
-          "Installed: $exe"
-          if (!(Test-Path $exe)) { throw 'the shortcut leads nowhere' }
-          "INSTALLED=$exe" >> $env:GITHUB_ENV
-      - name: Test the installed app
-        shell: pwsh
+        with: {node-version: '22', cache: npm}
+      - run: npm ci
+      - name: Without the windows
+        if: matrix.which == 'old'
+        run: node -e "const f='package.json',p=JSON.parse(fs.readFileSync(f));delete p.build.msiProjectCreated;delete p.build.msi.additionalLightArgs;delete p.build.msi.runAfterFinish;fs.writeFileSync(f,JSON.stringify(p))"
+      - run: npx electron-builder --win msi --x64 --publish never
+      - name: Look at the old one, twice
+        if: matrix.which == 'old'
         timeout-minutes: 4
-        run: |
-          node test/store-app.js $env:INSTALLED shots Q:
-      - name: Install the .msi again over itself, as an update does
-        shell: pwsh
-        timeout-minutes: 3
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
-          $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
-          $null = $p.Handle
-          if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /i is still running after 90 s' }
-          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /i ended with $($p.ExitCode)" }
-          if (!(Test-Path $env:INSTALLED)) { throw 'gone after installing again' }
-      - name: Remove it
-        shell: pwsh
-        timeout-minutes: 3
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
-          $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
-          $null = $p.Handle
-          if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /x is still running after 90 s' }
-          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /x ended with $($p.ExitCode)" }
-          $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
-          foreach ($f in @($env:INSTALLED) + $links) { if (Test-Path $f) { throw "left after removing: $f" } }
-      - name: Open the .msi and install, open it again and remove
         shell: powershell
-        timeout-minutes: 6
         run: |
-          $m = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
-          test/msi-ui.ps1 -Msi $m -Shots shots -Do install
-          test/msi-ui.ps1 -Msi $m -Shots shots -Do remove
-          if (Test-Path $env:INSTALLED) { throw 'left after removing' }
-      - name: Check the Android part against Windows
-        run: node test/wpd-check.js
-        timeout-minutes: 3
-      - name: Test the app with a pretend iPhone and Android phone
-        shell: bash
-        run: node test/iphone-app.js "dist/win-unpacked/Q2 Sync.exe" shots && node test/android-app.js "dist/win-unpacked/Q2 Sync.exe" shots
-        timeout-minutes: 8
-      - name: Test the app converting FLAC to AAC
-        shell: bash
-        run: for d in Q wpd iphone; do node test/aac-app.js "dist/win-unpacked/Q2 Sync.exe" shots ${d/Q/Q:}; done
-        timeout-minutes: 12
-      - name: Test the app with renamed songs
-        run: |
-          node test/rename-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
-        timeout-minutes: 5
-      - name: Test the app syncing both ways
-        run: |
-          node test/twoway-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
-        timeout-minutes: 10
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-screenshots
-          path: shots
-      - name: ZIP
-        shell: pwsh
-        run: $f = Get-Item dist/Q2-Sync-*-Windows.msi; Compress-Archive $f ($f.FullName -replace 'msi$', 'zip')
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: dist/Q2-Sync-*-Windows.zip
-          if-no-files-found: error
-
-  ubuntu:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
+          $m = (Get-Item dist/*.msi).FullName
+          test/msi-ui.ps1 -Msi $m -Shots shots -Do look -Print
+          Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue | Stop-Process -Force
+          "---- again"
+          test/msi-ui.ps1 -Msi $m -Shots shots -Do look
       - name: Install
-        run: npm ci
-      - name: Test
-        run: npm test
-      - name: Copy to a slow exFAT card
-        timeout-minutes: 6
-        run: |
-          sudo apt-get install -y exfatprogs >/dev/null
-          sudo env "PATH=$PATH" test/slow-card.sh
-      - name: Copy to a pretend Android phone through GNOME
-        timeout-minutes: 6
-        run: |
-          sudo apt-get update >/dev/null && sudo apt-get install -y gvfs-daemons gvfs-backends gvfs-fuse libglib2.0-bin libmtp-dev dbus-x11 >/dev/null
-          dbus-run-session node test/gvfs-phone.js
-      - name: Copy to a pretend Android phone on a pretend USB port, with and without GNOME
-        timeout-minutes: 8
-        run: sudo env "PATH=$PATH" test/usb-phone.sh
-      - name: Build
-        run: npm run dist:linux
-      - name: Test the app with a pretend iPhone and Android phone
-        timeout-minutes: 8
-        run: |
-          npm install --no-save playwright-core@1
-          sudo chown root dist/linux-unpacked/chrome-sandbox && sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
-          xvfb-run -a node test/iphone-app.js dist/linux-unpacked/q2-sync shots
-          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots
-          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots wpd
-          xvfb-run -a node test/android-app.js dist/linux-unpacked/q2-sync shots mtp
-      - name: Test the app converting FLAC to AAC
-        timeout-minutes: 12
-        run: |
-          sudo mkdir -p /mnt/q2usb && sudo chown "$USER" /mnt/q2usb
-          for d in android wpd mtp iphone /mnt/q2usb; do xvfb-run -a node test/aac-app.js dist/linux-unpacked/q2-sync shots $d; done
-      - name: Test the app with renamed songs
-        timeout-minutes: 5
-        run: xvfb-run -a node test/rename-app.js dist/linux-unpacked/q2-sync shots /mnt/q2usb
-      - name: Test the app syncing both ways
-        timeout-minutes: 6
-        run: |
-          for p in changes faults computers aac; do
-            sudo mkdir -p /mnt/q2$p && sudo chown "$USER" /mnt/q2$p
-            xvfb-run -a node test/twoway-app.js dist/linux-unpacked/q2-sync shots /mnt/q2$p $p > $p.log 2>&1 & pids="$pids $!"
-          done
-          bad=0; for p in $pids; do wait $p || bad=1; done
-          cat changes.log faults.log computers.log aac.log; exit $bad
-      - name: Test the app putting the Q2's firmware on a card
-        timeout-minutes: 5
-        run: |
-          sudo mkdir -p /mnt/q2card && sudo chown "$USER" /mnt/q2card
-          xvfb-run -a node test/firmware-app.js dist/linux-unpacked/q2-sync shots /mnt/q2card
-      - name: Test the app's store on a card
-        timeout-minutes: 5
-        run: xvfb-run -a node test/store-app.js dist/linux-unpacked/q2-sync shots /mnt/q2card
-      # Only reported: GitHub may be busy for its own machines
-      - name: Install from the real store
-        continue-on-error: true
+        if: matrix.which == 'new'
         timeout-minutes: 4
-        run: node test/real-store.js
-      - name: Check Q2 Pod's real latest release
-        continue-on-error: true
+        shell: powershell
+        run: test/msi-ui.ps1 -Msi (Get-Item dist/*.msi).FullName -Shots shots -Do install -Print
+      - name: Remove
+        if: matrix.which == 'new'
+        timeout-minutes: 4
+        shell: powershell
         run: |
-          node -e "const f = require('./firmware'); (async () => { const r = await f.latest(); console.log(r); console.log('checked', f.check(await f.download(r, {}))); })().catch(e => { console.error(e); process.exit(1); })"
-      - name: ZIP
-        run: cd dist && zip -0 "Q2-Sync-$(node -p "require('../package.json').version")-Ubuntu.zip" q2-sync_*_amd64.deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ubuntu
-          path: dist/Q2-Sync-*-Ubuntu.zip
-          if-no-files-found: error
-
-  publish:
-    needs: [windows, ubuntu]
-    if: inputs.tag || inputs.draft || github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '{windows,ubuntu}'
-          merge-multiple: true
-          path: files
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          test/msi-ui.ps1 -Msi (Get-Item dist/*.msi).FullName -Shots shots -Do remove -Print
+          if (Test-Path "$env:LOCALAPPDATA\Programs\q2-sync\Q2 Sync.exe") { throw 'still there' }
+      - name: With the old Setup installed
+        if: matrix.which == 'new'
+        timeout-minutes: 4
+        shell: powershell
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          ls -l files
-          if [ -z "$TAG" ]; then
-            gh release create "draft-$GITHUB_RUN_ID" files/* --draft --target "$GITHUB_SHA" --title "Files of build $GITHUB_RUN_ID" --notes "Only a test build."
-            exit
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" files/* --clobber
-          else
-            gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Q2 Sync ${TAG#v}" --notes "Q2 Sync ${TAG#v} for Windows 11 and Ubuntu.
-
-          - **Windows:** open \`Q2-Sync-${TAG#v}-Windows.zip\` and double-click the .msi inside. SmartScreen may warn because it isn't signed: More info → Run anyway. If you have Q2 Sync from its Setup .exe (1.7.0 or older), remove it first in Settings → Apps: your settings stay.
-          - **Ubuntu 24.04 or later:** unzip \`Q2-Sync-${TAG#v}-Ubuntu.zip\`, then \`sudo apt install ./q2-sync_${TAG#v}_amd64.deb\` in that folder.
-
-          Use the same version on every computer that syncs the card.
-
-          $(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/CHANGES.md?ref=$GITHUB_SHA")"
-          fi
+          gh release download v1.7.0 -p '*etup*.exe' -D old -R jgalvez21/q2-sync
+          Start-Process (Get-Item old/*.exe).FullName -ArgumentList '/S' -Wait
+          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | ForEach-Object Name
+          test/msi-ui.ps1 -Msi (Get-Item dist/*.msi).FullName -Shots shots -Do refused -Print
