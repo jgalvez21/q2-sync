@@ -25,8 +25,8 @@ module.exports = {
   setTime: (p, date) => fsp.utimes(p, new Date(), date),
   copyIn(src, dst, onBytes) {
     const stream = fs.createReadStream(src, { highWaterMark: 1 << 20 });
+    const w = fs.createWriteStream(dst);
     const done = new Promise((resolve, reject) => {
-      const w = fs.createWriteStream(dst);
       const fail = e => { stream.destroy(); w.destroy(); reject(e); };
       stream.on('data', c => onBytes(c.length));
       stream.on('error', fail);
@@ -34,7 +34,8 @@ module.exports = {
       w.on('finish', resolve);
       stream.pipe(w);
     });
-    return { stream, done };
+    // Which side it's waiting for now
+    return { stream, done, waiting: () => (stream.readableEnded || w.writableNeedDrain ? 'device' : 'library') };
   },
   // Writes out everything still in memory for the card at root (copy.js). Windows doesn't need it.
   sync: process.platform === 'linux' ? root => new Promise((resolve, reject) => {

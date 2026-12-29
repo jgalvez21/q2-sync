@@ -56,3 +56,29 @@ test('a missing song doesn’t stop the others', async t => {
   assert.equal(s.r.errors.length, 1); assert.equal(s.r.done.length, 3);
 });
 test('sync works on a real folder', { skip: process.platform !== 'linux' }, () => local.sync(os.tmpdir()));
+
+test('says which side has stopped, and when it moves again', async t => {
+  const { PassThrough } = require('stream');
+  for (const side of ['device', 'library']) {
+    const s = setup(t, 1, 10, null), said = [];
+    const slow = { ...local, copyIn(_src, dst, onBytes) {
+      return { stream: new PassThrough(), waiting: () => side, done: new Promise(r => setTimeout(() => { fs.writeFileSync(dst, 'x'); onBytes(1); setTimeout(r, 20); }, 260)) };
+    } };
+    const time = await s.run({ files: slow, stall: 100, onStall: (ms, which, c) => said.push(ms ? `${which} ${c.rel}` : 'moves') });
+    assert.ok(said.length >= 2, said.join()); assert.equal(said[0], `${side} s0`); assert.equal(said.at(-1), 'moves');
+    assert.equal(time.longest.side, side); assert.ok(time.longest.ms >= 100 && time.slow[side] > 0);
+  }
+});
+test('a full pipe waits for the device, an empty one for the library', { skip: process.platform === 'win32' }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'q2pipe-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { execFileSync, spawn } = require('child_process');
+  const pipe = path.join(dir, 'pipe'), src = path.join(dir, 'src'); execFileSync('mkfifo', [pipe]); fs.writeFileSync(src, Buffer.alloc(3 << 20));
+  const held = spawn('sh', ['-c', 'exec 3<"$0"; sleep 0.5; cat <&3 >/dev/null', pipe]);
+  const copy = local.copyIn(src, pipe, () => { });
+  await new Promise(r => setTimeout(r, 300)); assert.equal(copy.waiting(), 'device');
+  await copy.done; held.kill();
+  const feed = spawn('sh', ['-c', 'exec 3>"$0"; printf x >&3; sleep 0.5', pipe]);
+  const other = local.copyIn(pipe, path.join(dir, 'out'), () => { });
+  await new Promise(r => setTimeout(r, 300)); assert.equal(other.waiting(), 'library');
+  await other.done; feed.kill();
+});

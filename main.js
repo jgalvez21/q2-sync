@@ -779,13 +779,18 @@ async function run(opts, previewOnly) {
     const started = Date.now();
     let total = summary.copyBytes;
     let saved = Date.now();
+    const recent = [];
     const tick = force => {
       const now = Date.now();
       if (!force && now - lastSend < 120) return;
       lastSend = now;
       const secs = (now - started) / 1000;
-      const speed = secs > 0.5 ? done / secs : 0;
-      send('progress', { letter: job.letter, index: current.i + 1, count: plan.copy.length, file: current.c.rel, done, total, speed, eta: speed > 0 ? (total - done) / speed : null });
+      const average = secs > 0.5 ? done / secs : 0;
+      // The speed shown is the last seconds', so a card that slows down or stops shows it. The time left goes by the average
+      if (!recent.length || now - recent[recent.length - 1][0] >= 500) recent.push([now, done]);
+      while (recent.length > 2 && now - recent[0][0] > 8000) recent.shift();
+      const [t0, d0] = recent[0], speed = now - t0 > 500 ? (done - d0) / ((now - t0) / 1000) : average;
+      send('progress', { letter: job.letter, index: current.i + 1, count: plan.copy.length, file: current.c.rel, done, total, speed, eta: average > 0 ? (total - done) / average : null });
     };
     const conv = plan.copy.some(c => c.convert) ? aac.converter(plan.copy) : null;
     job.convert = conv;
@@ -808,12 +813,19 @@ async function run(opts, previewOnly) {
         if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }
       },
       onError: (c, e) => { if (!job.cancelled) errors.push(`${c.rel}: ${e.message}`); },
+      onStall: (ms, side, c) => {
+        if (!ms) { tick(true); send('status', { letter: job.letter, late: true, text: 'Copying…' }); return; }
+        tick(true);
+        const lasting = ms < 60000 ? `${Math.round(ms / 1000)} seconds` : `${Math.floor(ms / 60000)} min ${Math.round(ms % 60000 / 1000)} s`;
+        send('status', { letter: job.letter, late: true, text: side === 'device' ? `The ${on} hasn’t taken anything for ${lasting}. It may go on by itself. Stop is safe.` : `Waiting for your library for ${lasting}: ${path.basename(c.src)} may be downloading from iCloud. Stop is safe.` });
+      },
     });
     // Says which side was slow, when there was enough to tell
-    if (copied && done > 100 * 1024 * 1024 && files.sync) {
+    if (copied && done > 100 * 1024 * 1024 && !drive.phone) {
       const speed = `${fmt(done / (time.totalMs / 1000))}/s on average`;
-      summary.notes.unshift(time.convertMs > time.totalMs / 2 ? `${speed}, mostly waiting for songs to be converted` : time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
+      summary.notes.unshift(time.convertMs > time.totalMs / 2 ? `${speed}, mostly waiting for songs to be converted` : time.waitMs + time.slow.device > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
     }
+    if (time.longest.ms > 15000) summary.notes.unshift(`The copy stood still for up to ${Math.round(time.longest.ms / 1000)} seconds, at ${time.longest.rel}, waiting for ${time.longest.side === 'device' ? `the ${on}` : 'your library'}`);
     if ((opts.mirror || moved.length || two) && !files.lost) await removeEmptyDirs(job, files, dstRoot, [...plan.del.filter(d => !d.leftover), ...moved], drive.phone || usb || !opts.mirror || !!two);
     try { if (!files.lost) { await saveAll(); forgetAac(drive); } } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     if (files.sync) { try { await files.sync(drive.root); } catch (e) { errors.push(`Couldn’t finish writing the ${on}: ${e.message}`); } }

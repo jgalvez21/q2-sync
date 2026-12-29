@@ -1,4 +1,9 @@
-**New in 1.9.2**
+**New in 1.9.3**
+
+- When a copy stands still, Q2 Sync says for how long and what it's waiting for: the card or USB drive, or your library (a song iCloud is still downloading). Details say afterwards where it stood still the longest, now also on Windows.
+- The speed shown is that of the last seconds, not the average since the start.
+
+**From 1.9.2, which wasn't published**
 
 - **Windows:** the installer goes over any earlier Q2 Sync, also one from the old Setup .exe or what was left of it, without asking you to remove anything first. Your settings stay.
 
