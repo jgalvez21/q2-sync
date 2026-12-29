@@ -68,37 +68,51 @@ jobs:
         run: |
           node test/store-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
         timeout-minutes: 5
-      - name: Install the .msi, test what it installed and remove it
+      # In separate steps: as a single one it stopped forever on GitHub's machines from 2026-12-29, and its time limit didn't end it
+      - name: Install the .msi
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 3
         run: |
           $ErrorActionPreference = 'Stop'
           $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
-          function Msi($what) {
-            # Not -Wait: that also waits for whatever msiexec started, and twice it never came back
-            "$(Get-Date -Format HH:mm:ss) msiexec $what"
-            $p = Start-Process msiexec -ArgumentList $what, "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
-            $null = $p.Handle
-            if (!$p.WaitForExit(90000)) {
-              Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'msi|Q2|node' } | ForEach-Object { "$($_.ProcessId) < $($_.ParentProcessId) $($_.CommandLine)" }
-              Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 60
-              Get-Process msiexec, 'Q2 Sync' -ErrorAction SilentlyContinue | Stop-Process -Force
-              throw "msiexec $what still running after 90 s"
-            }
-            if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec $what ended with $($p.ExitCode)" }
-          }
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
+          $null = $p.Handle
+          if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /i is still running after 90 s' }
+          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /i ended with $($p.ExitCode)" }
           $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
-          Msi '/i'
           foreach ($l in $links) { if (!(Test-Path $l)) { throw "no shortcut: $l" } }
           $exe = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
           "Installed: $exe"
           if (!(Test-Path $exe)) { throw 'the shortcut leads nowhere' }
-          node test/store-app.js $exe shots Q:
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Msi '/i'      # again over itself, as an update does
-          if (!(Test-Path $exe)) { throw 'gone after installing again' }
-          Msi '/x'
-          foreach ($f in @($exe) + $links) { if (Test-Path $f) { throw "left after removing: $f" } }
+          "INSTALLED=$exe" >> $env:GITHUB_ENV
+      - name: Test the installed app
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          node test/store-app.js $env:INSTALLED shots Q:
+      - name: Install the .msi again over itself, as an update does
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
+          $null = $p.Handle
+          if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /i is still running after 90 s' }
+          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /i ended with $($p.ExitCode)" }
+          if (!(Test-Path $env:INSTALLED)) { throw 'gone after installing again' }
+      - name: Remove it
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
+          $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
+          $null = $p.Handle
+          if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /x is still running after 90 s' }
+          if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /x ended with $($p.ExitCode)" }
+          $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
+          foreach ($f in @($env:INSTALLED) + $links) { if (Test-Path $f) { throw "left after removing: $f" } }
       - name: Check the Android part against Windows
         run: node test/wpd-check.js
         timeout-minutes: 3
