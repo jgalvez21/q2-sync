@@ -121,6 +121,11 @@ jobs:
           test/msi-ui.ps1 -Msi $m -Shots shots -Do install
           test/msi-ui.ps1 -Msi $m -Shots shots -Do remove
           if (Test-Path $env:INSTALLED) { throw 'left after removing' }
+      - name: Install the .msi over the old Setup, and over what's left of one
+        shell: powershell
+        timeout-minutes: 8
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: test/msi-over.ps1 -Shots shots
       - name: Check the Android part against Windows
         run: node test/wpd-check.js
         timeout-minutes: 3

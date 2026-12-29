@@ -196,9 +196,8 @@ card's hidden app folders (`.ytmusic`, `.q2`…) alone.
 From [Releases](https://github.com/jgalvez21/q2-sync/releases), one ZIP for each system:
 
 - **Windows:** `Q2-Sync-x.y.z-Windows.zip` has an `.msi` that installs it for you, without administrator rights, with
-  Start menu and desktop shortcuts. SmartScreen may warn because it isn't signed: **More info → Run anyway**. Up to
-  1.7.0 it was a Setup `.exe`: remove it in Settings → Apps **before** installing the `.msi`, as both use the same folder
-  and removing it later takes the new one's files. Your settings stay.
+  Start menu and desktop shortcuts. SmartScreen may warn because it isn't signed: **More info → Run anyway**. It installs
+  over any earlier version, also one from the Setup `.exe` used up to 1.7.0. Your settings stay.
 - **Ubuntu 24.04 or later:** unzip `Q2-Sync-x.y.z-Ubuntu.zip` and run `sudo apt install ./q2-sync_x.y.z_amd64.deb`.
 
 There's no AppImage because

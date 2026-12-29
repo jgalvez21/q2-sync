@@ -1,5 +1,5 @@
 # Opens the .msi as a double click does and goes through its windows by their buttons: each must show and say what's meant.
-#   powershell -File test/msi-ui.ps1 -Msi FILE -Shots DIR -Do install|remove|refused|look [-Print]
+#   powershell -File test/msi-ui.ps1 -Msi FILE -Shots DIR -Do install|remove|look [-Print]
 # look: only says which windows show. -Print also puts the pictures in the log, as base64.
 param([string]$Msi, [string]$Shots, [string]$Do, [switch]$Print)
 $ErrorActionPreference = 'Stop'
@@ -72,6 +72,5 @@ switch ($Do) {
     Get-Process 'Q2 Sync' | Stop-Process -Force
   }
   'remove' { Says 'is already installed'; Press 'Next'; Press 'Remove'; Press 'Remove'; Press 'Finish' 90; Ended }
-  'refused' { Says 'Remove it first'; Press 'OK' }
 }
 'Done'
