@@ -1,6 +1,6 @@
 {
   "name": "q2-sync",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Sync your music library to the Shanling Q2 SD card",
   "main": "main.js",
   "author": "jgalvez21",
@@ -81,7 +81,9 @@
       "runAfterFinish": false,
       "additionalLightArgs": [
         "-ext",
-        "WixUIExtension"
+        "WixUIExtension",
+        "-loc",
+        "texts.wxl"
       ]
     },
     "linux": {

@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { UUID } = require('builder-util-runtime');
-const { build, productName } = require('../package.json');
+const { build, productName, version } = require('../package.json');
 
 const ELECTRON_BUILDER = UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3');     // what the Setup's id is made with
 const go = (dialog, control, to, when, order = 1) => `<Publish Dialog="${dialog}" Control="${control}" Event="NewDialog" Value="${to}" Order="${order}">${when}</Publish>`;
@@ -42,8 +42,22 @@ const windows = `
     <UIRef Id="WixUI_Common"/>
 `;
 
+// What the windows say. Someone who opens it again has to see that it's installed, not wonder whether it opened.
+const texts = {
+  WelcomeDlgTitle: `{\\WixUI_Font_Bigger}${productName} ${version}`,
+  WelcomeDlgDescription: `This installs ${productName} ${version}. If you have an earlier .msi version it's replaced, and your settings stay. Close ${productName} first if it's open.`,
+  MaintenanceWelcomeDlgTitle: `{\\WixUI_Font_Bigger}${productName} ${version} is already installed`,
+  MaintenanceWelcomeDlgDescription: `You don't have to do anything: open ${productName} from the Start menu. To repair or remove it, click Next. Otherwise click Cancel.`,
+};
+
 module.exports = async file => {
   const project = fs.readFileSync(file, 'utf8'), at = '    <Directory Id="TARGETDIR"';
   if (project.split(at).length !== 2) throw new Error('electron-builder’s .msi project has changed: see build/msi.js');
   fs.writeFileSync(file, project.replace(at, () => windows + at));
+  // Next to the project, where light.exe runs: package.json names it
+  fs.writeFileSync(path.join(path.dirname(file), 'texts.wxl'), `<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-us" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+${Object.entries(texts).map(([id, text]) => `  <String Id="${id}">${text}</String>`).join('\n')}
+</WixLocalization>
+`);
 };

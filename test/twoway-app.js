@@ -1,7 +1,7 @@
 // Q2 Sync itself syncing both ways: songs added, changed, renamed and deleted on the drive, and all that must not delete
 // anything in the library.
 //   node test/twoway-app.js APP SCREENSHOTS_DIR DEVICE [PART]    (a drive: E: on Windows, a folder in /mnt on Linux)
-// PART: changes, faults, computers or aac. They don't depend on each other: with a DEVICE each they can run at once.
+// PART: changes, duplicates, faults, computers or aac. They don't depend on each other: with a DEVICE each they can run at once.
 'use strict';
 const assert = require('node:assert');
 const fs = require('fs');
@@ -132,6 +132,57 @@ const read = (base, rel) => fs.readFileSync(path.join(base, rel));
   rm(dev, 'Art/S7.mp3'); put(lib('one'), 'Art/S7.mp3', song(70), T + 9000);
   await sync('one', [['Remove 1', 'Remove them']]);
   same('one', all);
+  },
+
+  // ---- no song ends up twice, on either side
+  async duplicates() {
+  const flac = s => { const b = makeFlac({ seconds: 2 }); b.fill(s, 26, 42); return b; };      // the sum of its audio
+  const tagged = b => { const c = Buffer.from(b); c[60] ^= 1; return c; };
+  // The first time, with a drive that has most of the songs already: some by other names, in other folders, with other
+  // tags or another case, and some twice
+  for (let i = 1; i <= 30; i++) put(lib('one'), `Art/S${i}.mp3`, song(i));
+  put(lib('one'), 'Art/T.flac', flac(9));
+  for (let i = 1; i <= 24; i++) put(dev, `ART/s${i}.mp3`, song(i), T + 3600 * (i % 5));
+  put(dev, 'Art/S25(1).mp3', song(25)); put(dev, 'Old/S26.mp3', song(26)); put(dev, 'Art/T 2.flac', tagged(flac(9)));
+  put(dev, 'Art/S1(1).mp3', song(1)); put(dev, 'S2 copy.mp3', song(2)); put(dev, 'Mine.mp3', song(90));
+  const songsOf = base => files(base).map(f => { const b = read(base, raw(base).find(r => r.replace(/\\/g, '/').normalize('NFC') === f)); return f.endsWith('.flac') ? `flac ${b[26]}` : `${b[0]} ${b.length}`; });
+  const once = base => { const l = songsOf(base); assert.deepEqual(l.filter((x, i) => l.indexOf(x) !== i), [], `twice in ${base}`); return l.sort(); };
+  await sync('one', [['Sync your music', 'Use this one'], ['Copy 1 song file to your library', 'Copy to library'], ['Rename 3', 'Rename them']]);
+  assert.equal(once(lib('one')).length, 32);
+  assert.deepEqual(files(dev).filter(f => /\(1\)|copy|T 2|Old/.test(f)), ['Art/S1(1).mp3', 'S2 copy.mp3'].map(f => files(dev).find(x => x.toLowerCase() === f.toLowerCase())).sort(), 'the drive’s own second copies stay there, only there');
+  for (const f of raw(dev)) if (/S1\(1\)|S2 copy/i.test(f)) rm(dev, f);
+  assert.equal((await sync('one')).title, 'Up to date');
+  assert.deepEqual(once(dev), once(lib('one')));
+
+  // Renamed in the library, on the drive, and the same one by a different name in each
+  const at = (base, rel) => raw(base).find(f => f.replace(/\\/g, '/').toLowerCase() === rel.toLowerCase());
+  move(lib('one'), 'Art/S3.mp3', 'Art/Three.mp3');
+  move(dev, at(dev, 'Art/S4.mp3'), 'Four.mp3');
+  move(lib('one'), 'Art/S5.mp3', 'Five L.mp3'); move(dev, at(dev, 'Art/S5.mp3'), 'Five D.mp3');
+  await sync('one', [['Rename 1 song file in your library', 'Rename them'], ['Rename 2 song files on', 'Rename them']]);
+  assert.deepEqual(once(dev), once(lib('one'))); assert.equal(once(dev).length, 32);
+  assert.ok(at(lib('one'), 'Four.mp3') && at(dev, 'Art/Three.mp3') && at(dev, 'Five L.mp3'));
+  assert.equal((await sync('one')).title, 'Up to date');
+
+  // New on both sides by different names; twice in the library; twice on the drive
+  put(lib('one'), 'New/A.mp3', song(100)); put(dev, 'A(1).mp3', song(100));
+  put(lib('one'), 'Art/S6(1).mp3', song(6)); put(dev, 'B.mp3', song(101)); put(dev, 'B(1).mp3', song(101));
+  await sync('one', [['Rename 1 song file on', 'Rename them'], ['Leave out 1', 'Leave them out']]);
+  assert.ok(at(lib('one'), 'Art/S6(1).mp3'), 'the library’s own second copy stays');
+  assert.equal(raw(lib('one')).filter(f => /^B/.test(f)).length, 1, 'one of the drive’s two');
+  assert.equal(raw(dev).filter(f => /S6/i.test(f)).length, 1);
+  rm(lib('one'), 'Art/S6(1).mp3'); for (const f of raw(dev)) if (/^B/.test(f) && !at(lib('one'), f)) rm(dev, f);
+  assert.equal((await sync('one')).title, 'Up to date');
+  assert.deepEqual(once(dev), once(lib('one')));
+
+  // A second computer that has the songs by its own names
+  for (let i = 1; i <= 10; i++) put(lib('two'), `Other/${i} - S${i}.mp3`, song(i));
+  await sync('two', [['to your library?', 'Copy to library'], ['Rename 10', 'Rename them']]);
+  assert.deepEqual(once(dev), once(lib('two')));
+  await sync('one', [['Rename 10', 'Rename them']]);
+  assert.deepEqual(files(lib('one')).map(f => f.toLowerCase()), files(dev).map(f => f.toLowerCase()));
+  assert.deepEqual(once(dev), once(lib('one')));
+  for (const c of ['one', 'two']) assert.equal((await sync(c)).title, 'Up to date');
   },
 
   // ---- must not delete anything in the library

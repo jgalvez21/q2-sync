@@ -613,6 +613,7 @@ function startLinux(init) {
 (async () => {
   const init = await window.q2.init();
   settings = init.settings;
+  for (const v of document.querySelectorAll('.version')) v.textContent = init.version;
   if (init.accent) document.documentElement.style.setProperty('--accent', init.accent);
   if (!init.mica && !LINUX) document.body.classList.add('no-mica');
   $('subFolder').value = settings.subFolder || '';

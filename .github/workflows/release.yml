@@ -113,6 +113,14 @@ jobs:
           if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /x ended with $($p.ExitCode)" }
           $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
           foreach ($f in @($env:INSTALLED) + $links) { if (Test-Path $f) { throw "left after removing: $f" } }
+      - name: Open the .msi and install, open it again and remove
+        shell: powershell
+        timeout-minutes: 6
+        run: |
+          $m = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
+          test/msi-ui.ps1 -Msi $m -Shots shots -Do install
+          test/msi-ui.ps1 -Msi $m -Shots shots -Do remove
+          if (Test-Path $env:INSTALLED) { throw 'left after removing' }
       - name: Check the Android part against Windows
         run: node test/wpd-check.js
         timeout-minutes: 3

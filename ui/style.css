@@ -53,6 +53,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
   padding: 0 16px;
   font-size: 12px; -webkit-app-region: drag;
 }
+.version { color: var(--text-2); }
 .app-icon { width: 18px; height: 18px; }
 
 /* Layout --------------------------------------------------------- */

@@ -1,4 +1,10 @@
-**New in 1.9.0**
+**New in 1.9.1**
+
+- **Windows:** the installer shows its windows, says when this version is already installed (and offers to repair or remove it), and says so if a Q2 Sync from the old Setup .exe has to be removed first.
+- The version is shown in the window.
+- Sync both ways brings a song only once when the device has it twice.
+
+**From 1.9.0, which wasn't published**
 
 - **Sync both ways**, for cards and USB drives. Songs you add, change, rename or delete there go to your library too. It's off until you turn it on for each device, in the options.
 - **Your library is protected.** The first sync deletes nothing from it, it always asks before deleting, replacing or renaming, and what goes ends in the Recycle Bin or trash. If the device is empty, was formatted or can't be read, or many songs are missing at once, nothing is deleted.

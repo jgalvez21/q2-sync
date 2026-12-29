@@ -89,16 +89,19 @@ function placer(srcRoot, rels) {
   };
 }
 
-// New songs of the device ({key, path, rel, size}) that the library has by another name: they aren't brought.
+// New songs of the device ({key, path, rel, size}) that the library has by another name, or that are there twice: only
+// one of them is brought, the one with the shortest name, without a "(1)".
 async function alreadyThere(fresh, library, job) {
   const bySize = new Map(), out = new Map();
   for (const f of library) { if (!bySize.has(f.st.size)) bySize.set(f.st.size, []); bySize.get(f.st.size).push(f); }
-  for (const n of fresh) {
+  for (const n of [...fresh].sort((a, b) => a.rel.length - b.rel.length)) {
     if (job.cancelled) break;
     if (!isAudio(n.rel)) continue;
+    if (!bySize.has(n.size)) bySize.set(n.size, []);
     for (const f of bySize.get(n.size) || []) {
       if (path.extname(f.name).toLowerCase() === path.extname(n.rel).toLowerCase() && await sameSong(f.full, n.path)) { out.set(n, f); break; }
     }
+    if (!out.has(n)) bySize.get(n.size).push({ full: n.path, name: path.basename(n.rel), rel: n.rel });
   }
   return out;
 }

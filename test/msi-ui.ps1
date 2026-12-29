@@ -44,6 +44,10 @@ function Press($name, $seconds = 30) {
   [void][Q2.Win]::PostMessage([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)      # BM_CLICK
   Start-Sleep -Milliseconds 400
 }
+function Says($text) {
+  $end = (Get-Date).AddSeconds(30)
+  while (!((@(foreach ($w in Windows) { Texts $w }) -join ' ').Contains($text))) { if ((Get-Date) -gt $end) { Shot 'silent'; throw "it doesn't say: $text" }; Start-Sleep -Milliseconds 200 }
+}
 function Ended() {
   $end = (Get-Date).AddSeconds(30)
   while (Windows) { if ((Get-Date) -gt $end) { throw 'the installer is still open' }; Start-Sleep -Milliseconds 200 }
@@ -67,7 +71,7 @@ switch ($Do) {
     Start-Sleep 2; Shot 'app'
     Get-Process 'Q2 Sync' | Stop-Process -Force
   }
-  'remove' { Press 'Next'; Press 'Remove'; Press 'Remove'; Press 'Finish' 90; Ended }
-  'refused' { Press 'OK' }
+  'remove' { Says 'is already installed'; Press 'Next'; Press 'Remove'; Press 'Remove'; Press 'Finish' 90; Ended }
+  'refused' { Says 'Remove it first'; Press 'OK' }
 }
 'Done'

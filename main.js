@@ -368,7 +368,7 @@ async function planBack({ plan, two, job, on, state, me, onCard, keep, library, 
   copies += fresh.filter(n => n.made).length;
   fresh = fresh.filter(n => !n.made);
   const dup = await twoway.alreadyThere(fresh, library, job);
-  for (const [n, f] of dup) plan.notes.push(`${n.rel} — only on the ${on}: your library has the same song as ${f.rel}`);
+  for (const [n, f] of dup) plan.notes.push(`${n.rel} — only on the ${on}: the same song as ${f.rel}`);
   const place = twoway.placer(srcRoot, library.map(f => f.rel));
   for (const n of fresh) if (!dup.has(n)) { const dst = place(n.rel); plan.bring.push({ key: n.key, rel: path.relative(srcRoot, dst), src: n.path, dst, size: n.size, mtimeMs: n.mtimeMs, mtime: n.mtime }); }
 
