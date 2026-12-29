@@ -184,7 +184,7 @@ can't be used.
 
 ## YouTube Music (256 kbps)
 
-**Install** in the YouTube Music panel puts q2-ytmusic 1.3.2, which comes with Q2 Sync, on the card, and
+**Install** in the YouTube Music panel puts q2-ytmusic 1.3.3, which comes with Q2 Sync, on the card, and
 updates an older one without touching your sign-in or settings.
 
 With [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic) 1.2 or later on the card and a YouTube Music

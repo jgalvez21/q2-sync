@@ -1,6 +1,8 @@
 **New in 1.10.1**
 
-- **YouTube Music 1.3.2 for the Q2 comes with it**, for "Sign in to confirm you're not a bot", which stopped Premium audio: the app now asks YouTube for the visitor id it wants. Press Update app in the YouTube Music panel, then turn the Q2 off and on.
+- **YouTube Music 1.3.3 for the Q2 comes with it.** Press Update app in the YouTube Music panel, then turn the Q2 off and on.
+  - It asks YouTube for the visitor id it wants, for "Sign in to confirm you're not a bot", which stopped Premium audio.
+  - While a song plays, 256k, 128k or Opus next to the Wi-Fi sign says what YouTube really sent. Now Playing's ⋯ has the details.
 
 **From 1.10.0, which wasn't published**
 
