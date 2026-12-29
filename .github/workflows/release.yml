@@ -101,13 +101,15 @@ jobs:
           if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /i is still running after 90 s' }
           if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /i ended with $($p.ExitCode)" }
           if (!(Test-Path $env:INSTALLED)) { throw 'gone after installing again' }
+      # Without its windows Windows closes by itself whatever uses the files, and GitHub's machine has gone silent here several
+      # times. Whether that's why isn't known: here it closes nothing. The next step removes it with its windows, as people do.
       - name: Remove it
         shell: pwsh
         timeout-minutes: 3
         run: |
           $ErrorActionPreference = 'Stop'
           $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
-          $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
+          $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart', 'MSIRESTARTMANAGERCONTROL=Disable', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
           $null = $p.Handle
           if (!$p.WaitForExit(90000)) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw 'msiexec /x is still running after 90 s' }
           if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec /x ended with $($p.ExitCode)" }
