@@ -75,8 +75,11 @@ const on = n => fs.existsSync(path.join(root, '.ytmusic', n));
   await page.evaluate(() => refreshYtm());
   await button('Sign in again');
   await page.click('#ytmSignInBtn');
-  await page.waitForFunction(() => /Your sign-in is on the card/.test(document.getElementById('ytmDesc').textContent), null, { timeout: 30000 });
+  // Not by the window's text: YouTube's sign-in is still waiting there, so it says the same before
+  for (let n = 0; on('auth.json') && n < 100; n++) await new Promise(r => setTimeout(r, 200));
   assert.equal(on('auth.json'), false);
+  assert.ok(on('cookies.txt'));
+  await button('Sign in again');
   for (const n of ['.ytmusic', '.youtube']) fs.rmSync(path.join(root, n), { recursive: true, force: true });
   await app.close();
   ff.close();
