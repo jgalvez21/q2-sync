@@ -44,4 +44,4 @@ jobs:
           new/test/msi-ui.ps1 -Msi (Get-Item new/dist/*.msi).FullName -Shots shots -Do install -Print
           $d = "$env:LOCALAPPDATA\Programs\q2-sync"
           "running same: $((Get-FileHash "$d\resources\app.asar").Hash -eq (Get-FileHash new/dist/win-unpacked/resources/app.asar).Hash)"
-          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -like 'Q2 Sync*' | ForEach-Object { "running entry: $($_.DisplayName) $($_.DisplayVersion)" }
+          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object DisplayName -like 'Q2 Sync*' | ForEach-Object { "running entry: $($_.DisplayName) $($_.DisplayVersion)" }
