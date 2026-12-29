@@ -75,7 +75,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $msi = (Get-Item dist/Q2-Sync-*-Windows.msi).FullName
           function Msi($what) {
-            $p = Start-Process msiexec -ArgumentList $what, "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -Wait -PassThru
+            # Not -Wait: that also waits for whatever msiexec started, and twice it never came back
+            "$(Get-Date -Format HH:mm:ss) msiexec $what"
+            $p = Start-Process msiexec -ArgumentList $what, "`"$msi`"", '/qn', '/norestart', '/l*v', "$env:RUNNER_TEMP\msi.log" -PassThru
+            $null = $p.Handle
+            if (!$p.WaitForExit(90000)) {
+              Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'msi|Q2|node' } | ForEach-Object { "$($_.ProcessId) < $($_.ParentProcessId) $($_.CommandLine)" }
+              Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 60
+              Get-Process msiexec, 'Q2 Sync' -ErrorAction SilentlyContinue | Stop-Process -Force
+              throw "msiexec $what still running after 90 s"
+            }
             if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\msi.log" -Tail 80; throw "msiexec $what ended with $($p.ExitCode)" }
           }
           $links = "$([Environment]::GetFolderPath('Desktop'))\Q2 Sync.lnk", "$([Environment]::GetFolderPath('Programs'))\Q2 Sync.lnk"
