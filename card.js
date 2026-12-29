@@ -50,7 +50,7 @@ async function load(root, files = local) {
   try { s = JSON.parse(await files.readText(files.path.join(root, ...FILE))); } catch (e) { if (files.lost) throw e; return empty(); }
   if (!s || typeof s !== 'object') return empty();
   if (s.v > VERSION) throw new Error('This device was synced with a newer Q2 Sync. Update Q2 Sync on this computer first.');
-  return { v: VERSION, computers: map(s.computers), files: map(s.files), removed: map(s.removed), aac: !!s.aac, ...(s.kind ? { kind: s.kind } : {}) };
+  return { v: VERSION, computers: map(s.computers), files: map(s.files), removed: map(s.removed), aac: !!s.aac, ...(s.kind ? { kind: s.kind } : {}), ...(s.pairs ? { pairs: map(s.pairs) } : {}) };
 }
 
 async function save(root, state, files = local) {

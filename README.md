@@ -43,6 +43,23 @@ Answers are remembered on the card, per computer; **Options → Conflict answers
 An empty or partly unreadable library (iCloud offline) never removes anything. Q2 Sync 1.1 doesn't
 know the record: use 1.2 or later on every computer.
 
+## Sync both ways
+
+Off by default, and chosen for each card or USB drive (not phones) in the options. Songs you add, change, rename or delete
+on the device then go to your library too. Your library is protected:
+
+- **The first sync deletes nothing from it.** Later, a song only counts as deleted on the device if both had it at the end
+  of the last sync with that same device, library and folder, and the library's file hasn't changed since.
+- **It asks before deleting, replacing or renaming** anything in it, with the names. Pressing Enter never says yes to deleting.
+- **Deleted and replaced files go to the Recycle Bin or trash.** If one can't, it stays.
+- **In doubt it deletes nothing:** a device that is empty, formatted, swapped, restored from a backup or can't all be read,
+  or many songs missing at once (over 100, over a tenth of them when that's more than 20, or over half when 5 or more).
+- Each song is checked again right before it goes. Other dates, hours, upper case or accents aren't changes.
+- AAC copies made from FLACs never come back to the library.
+
+If your library is in iCloud, what is deleted there also goes from your other devices. What was done in the library is
+written in `library-changes.log`, next to the app's settings.
+
 ## Renamed songs
 
 Songs are known by their name, so before copying a new one Q2 Sync looks for the same song on the card or USB drive

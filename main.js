@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const card = require('./card');
 const { findSame } = require('./same');
 const { kindOf } = require('./kind');
+const twoway = require('./twoway');
 const aac = require('./convert');
 const { copyAll, BATCH_BYTES } = require('./copy');
 const local = require('./files');
@@ -46,6 +47,7 @@ const defaults = () => ({
   phoneStorage: '',
   musicOnly: true,
   mirror: false,
+  twoWay: {},     // "Sync both ways", by the device's id
   allDrives: false,
   ytmAuto: true,
   glass: true,
@@ -179,17 +181,21 @@ function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.se
 
 // Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; old: the other form, FLAC or AAC, of songs already there; back:
 // removed from the card on another computer but still here; renamed: on the card by another name; twins: second copies of a song (same.js); del: deleted from this library; foreign: on the card, but never in this library.
-async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, usb, fsType, state, me }) {
-  const plan = { copy: [], old: [], renamed: [], twins: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
+// two: syncing both ways, with what both had after the last time (twoway.js). Then also bring: to copy to the library;
+// libDel: deleted on the device, still in the library; libMove: renamed on the device.
+async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, usb, fsType, state, me, two }) {
+  const plan = { copy: [], old: [], renamed: [], twins: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], bring: [], libDel: [], libMove: [], notHere: 0, unread: 0, same: 0, taken: 0, libraryFiles: 0 };
   const onCard = new Map();
+  let unreadThere = 0;
   const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
 
   if (await files.exists(dstRoot)) {
     send('status', { letter: job.letter, late: true, text: `Reading the ${on}…` });
     await walk(job, files, dstRoot, async (full, name, st) => {
       if (name.endsWith(PART)) { plan.del.push({ path: full, leftover: true }); return; }
-      onCard.set(keyOf(full), { full, size: st.size, mtimeMs: st.mtimeMs, name });
-    });
+      if (twoway.garbled(name)) unreadThere++;
+      onCard.set(keyOf(full), { full, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, name });
+    }, dir => { if (twoway.garbled(dir)) unreadThere++; }, () => unreadThere++);
   }
   if (job.cancelled) return null;
 
@@ -199,11 +205,16 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   let n = 0;
   await walk(job, local, srcRoot, async (full, name, st) => {
     if (++n % 250 === 0) send('status', { letter: job.letter, late: true, text: `Reading your library… ${n.toLocaleString()} files` });
+    if (name.endsWith(PART)) return;
+    if (/^\..+\.icloud$/i.test(name)) { plan.unread++; return; }      // in iCloud, not downloaded
     if (wanted(name, musicOnly)) library.push({ full, name, st, rel: path.relative(srcRoot, full) });
   }, null, () => plan.unread++);
   if (job.cancelled) return null;
   plan.libraryFiles = library.length;
   const byKey = new Map(), leftOff = [];
+  // Whether what's missing on the device can be trusted to have been deleted there
+  const readable = !unreadThere && [...onCard.values()].some(f => twoway.isAudio(f.name));
+  if (two && two.known && !readable) plan.skipped.push(`Nothing was deleted from your library: the ${on} ${unreadThere ? 'couldn’t all be read' : 'has no songs on it'}`);
   const m4as = new Set(library.filter(f => /\.m4a$/i.test(f.name)).map(f => keyFor(f.rel)));
 
   for (const { full, name, st, rel } of library) {
@@ -224,9 +235,10 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     const existing = onCard.get(key);
 
     // The same song as it was before the option was changed: a FLAC, or an .m4a that Q2 Sync made of it
-    let old = null;
+    let old = null, base = two && two.songs[key];
     if (m4a) {
       const was = keyFor(convert ? rel : m4a), rec = state.files[was], gone = state.removed[was], there = onCard.get(was);
+      if (two && !base) base = two.songs[was];
       if (there && (convert || (rec && rec.src))) {
         keep.add(was);
         if (files.noTimes) there.mtimeMs = card.realTime(state, was, there, st);
@@ -244,12 +256,22 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
       freed: (existing ? existing.size : 0) + (old ? old.size : 0), ...(convert ? { convert, original: st.size } : {}), ...(old ? { old } : {}) };
     byKey.set(key, file);
     let what = old && !existing ? 'copy' : card.decide(lib, existing, state, key, me, files.inApp);
+    if (two && !old) {
+      // Deleted there. When it can't be told, it's left as it is in both places, except on an empty device
+      if (!existing && base && twoway.libSame(base, st)) what = readable ? 'gone' : unreadThere ? 'unsure' : 'copy';
+      else if (!existing && base) what = 'copy';
+      else if (existing && !convert) what = await twoway.both({ what, b: base, lib: st, there: existing, libPath: full, therePath: existing.full });
+    }
     if (what === 'same' && aac.isList(name) && !!convert !== !!(state.files[key] || {}).src) what = 'copy';
-    if (convert === 'aac' && (what === 'copy' || what === 'ask')) file.size = await aac.estimate(full, st.size);
+    if (convert === 'aac' && (what === 'copy' || what === 'ask' || what === 'gone')) file.size = await aac.estimate(full, st.size);
     switch (what) {
-      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0 }); if (old) plan.old.push({ ...old, to: key }); break;
+      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0, lib: { size: st.size, mtimeMs: st.mtimeMs } }); if (old) plan.old.push({ ...old, to: key }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
+      case 'gone': plan.libDel.push({ ...file, base }); break;
+      case 'unsure': plan.notHere++; break;
+      case 'suspect': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one that is much smaller, maybe damaged: your library’s stays`); break;
+      case 'bring': plan.bring.push({ key, rel, src: existing.full, dst: full, size: existing.size, mtimeMs: existing.mtimeMs, mtime: existing.mtime, over: { size: st.size, mtimeMs: st.mtimeMs } }); break;
       case 'taken': plan.taken++; plan.same++; card.noteTaken(state, key, me); break;
       case 'left-off': leftOff.push(file); break;
       case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one from another computer: kept`); break;
@@ -280,6 +302,8 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     }
   }
 
+  if (two) { await planBack({ plan, two, job, on, state, me, onCard, keep, library, downloads, srcRoot, dstRoot }); return job.cancelled ? null : plan; }
+
   // Files that can't be read now (iCloud or a network folder that's offline) aren't deleted ones.
   if (mirror && (plan.unread || !plan.libraryFiles)) {
     plan.skipped.push(`Nothing was removed from the ${on}: part of your library couldn’t be read, or it’s empty`);
@@ -298,6 +322,70 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   return plan;
 }
 
+// Syncing both ways: the device's songs that the library doesn't have, and the library's that were deleted there.
+async function planBack({ plan, two, job, on, state, me, onCard, keep, library, downloads, srcRoot, dstRoot }) {
+  plan.present = new Set([...keep, ...onCard.keys()]);      // keep has every name of the library's songs
+  const whole = !plan.unread && plan.libraryFiles > 0;       // the library could all be read
+  const taken = new Set(plan.renamed.map(r => r.was.key));
+  const withSongs = new Set([...onCard.values()].filter(f => twoway.isAudio(f.name)).map(f => path.dirname(f.full)));
+  // Copies made of a FLAC, by size: one that got another name is still that, not a new song
+  const made = Object.values(state.files).filter(r => r.src);
+  const isMade = f => /\.m4a$/i.test(f.name) && made.some(r => r.size === f.size && card.sameTime(r.mtime, f.mtimeMs));
+  let fresh = [], kept = 0, copies = 0, unsure = 0;
+  const gone = [];
+  for (const [key, f] of onCard) {
+    if (keep.has(key) || !wanted(f.name, true) || (downloads && f.full.startsWith(downloads))) continue;
+    const x = { key, path: f.full, rel: path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs, mtime: f.mtime, made: isMade(f) };
+    const b = two.songs[key], rec = state.files[key], kind = card.decideExtra(state, key, me);
+    if (kind === 'kept') { kept++; continue; }
+    const had = b ? twoway.thereSame(b, f) : !two.moved && kind === 'mine' && rec.size === f.size && card.sameTime(rec.mtime, f.mtimeMs);
+    if (had) { if (whole) gone.push(x); else unsure++; continue; }
+    if (rec && rec.src) { copies++; continue; }
+    if (!whole && (plan.unread || b)) { unsure++; continue; }
+    if (state.aac && aac.isList(f.name)) continue;            // names the converted songs
+    if (!twoway.isAudio(f.name) && !withSongs.has(path.dirname(f.full))) continue;      // a picture that has nothing to do with songs
+    if (taken.has(key) || twoway.garbled(x.rel)) continue;
+    fresh.push(x);
+  }
+
+  // Renamed on the device: the same song is gone by one name and new by another
+  if (fresh.length && plan.libDel.length) {
+    send('status', { letter: job.letter, late: true, text: 'Looking for renamed songs…' });
+    const place = twoway.placer(srcRoot, library.map(f => f.rel));
+    const move = (file, was, exact) => {
+      const to = place(file.convert === 'aac' ? was.rel.replace(/\.m4a$/i, path.extname(file.src)) : was.rel);
+      plan.libMove.push({ file, was, exact, to, toRel: path.relative(srcRoot, to) });
+      fresh = fresh.filter(n => n !== was);
+      plan.libDel = plan.libDel.filter(f => f !== file);
+    };
+    for (const f of plan.libDel.filter(f => f.convert === 'aac')) {
+      const was = fresh.find(n => /\.m4a$/i.test(n.rel) && twoway.thereSame(f.base, n));
+      if (was) move(f, was, true);
+    }
+    const { renamed } = await findSame({ fresh: plan.libDel.filter(f => !f.convert), gone: fresh.filter(n => !n.made), there: [], files: state.files, job });
+    for (const r of renamed) move(r.file, r.was, r.exact);
+  }
+  copies += fresh.filter(n => n.made).length;
+  fresh = fresh.filter(n => !n.made);
+  const dup = await twoway.alreadyThere(fresh, library, job);
+  for (const [n, f] of dup) plan.notes.push(`${n.rel} — only on the ${on}: your library has the same song as ${f.rel}`);
+  const place = twoway.placer(srcRoot, library.map(f => f.rel));
+  for (const n of fresh) if (!dup.has(n)) { const dst = place(n.rel); plan.bring.push({ key: n.key, rel: path.relative(srcRoot, dst), src: n.path, dst, size: n.size, mtimeMs: n.mtimeMs, mtime: n.mtime }); }
+
+  // Many at once looks like a fault, on either side: then it isn't even offered
+  const songsThen = Object.keys(two.songs).length;
+  if (twoway.tooMany(plan.libDel.length + plan.libMove.length, songsThen)) {
+    plan.many = [...plan.libDel, ...plan.libMove.map(m => m.file)];
+    plan.libDel = []; plan.libMove = [];
+    plan.skipped.push(`Nothing was deleted from your library: ${songs(plan.many.length)} missing on the ${on} are too many at once to be sure you deleted them. If you did, delete them in your library too`);
+  }
+  if (twoway.tooMany(gone.length, songsThen || onCard.size)) plan.skipped.push(`Nothing was removed from the ${on}: ${songs(gone.length)} missing in your library are too many at once to be sure you deleted them. If you did, turn off Sync both ways and use “Remove songs I deleted”`);
+  else plan.del.push(...gone);
+  if (unsure) plan.skipped.push(`${songs(unsure)} only on the ${on} were left as they are: part of your library couldn’t be read, or it’s empty`);
+  if (kept) plan.notes.push(`${songs(kept)} only on the ${on}, as you chose (Conflict answers → Reset asks again)`);
+  if (copies) plan.notes.push(`${songs(copies)} converted to AAC from a FLAC that isn’t in this library: not copied to it`);
+}
+
 function summarize(plan, on) {
   const realDel = plan.del.filter(d => !d.leftover);
   return {
@@ -305,10 +393,14 @@ function summarize(plan, on) {
     convertCount: plan.copy.filter(c => c.convert === 'aac').length,
     copyCount: plan.copy.length, copyBytes: sum(plan.copy, 'size'),
     deleteCount: realDel.length,
+    bringCount: plan.bring.length, bringBytes: sum(plan.bring, 'size'), libDelCount: plan.libDel.length, libMoveCount: plan.libMove.length, manyCount: (plan.many || []).length,
     renameCount: plan.renamed.length, twinCount: plan.twins.length,
     skipped: plan.skipped,
     notes: [
       ...(plan.taken ? [`${songs(plan.taken)} copied before and no longer in the app’s files: it imported or deleted them, so they aren’t copied again (Conflict answers → Reset copies them)`] : []),
+      ...plan.libDel.map(f => `${f.rel} — deleted on the ${on}`),
+      ...plan.libMove.map(m => `${m.file.rel} — renamed on the ${on}: ${m.toRel} in your library`),
+      ...plan.bring.map(b => `${b.rel} — ${b.over ? `newer on the ${on}: replaces your library’s` : `from the ${on} to your library`}`),
       ...plan.notes,
       ...plan.renamed.map(r => `${r.file.rel} — the ${on} has it as ${r.was.rel}`),
       ...plan.twins.map(t => `${t.file.rel} — the same song as ${t.like.rel}`),
@@ -320,12 +412,68 @@ function summarize(plan, on) {
   };
 }
 const sum = (list, field) => list.reduce((n, x) => n + (x[field] || 0), 0);
+const TRASH = LINUX ? 'trash' : 'Recycle Bin';
 const aacKey = drive => drive.id || drive.letter;
 const songs = n => `${n.toLocaleString()} song file${n === 1 ? '' : 's'}`;
-const listed = list => list.slice(0, 3).map(f => f.rel).join('\n') + (list.length > 3 ? `\n…and ${(list.length - 3).toLocaleString()} more` : '');
+const listed = (list, max = 3) => list.slice(0, max).map(f => f.rel).join('\n') + (list.length > max ? `\n…and ${(list.length - max).toLocaleString()} more` : '');
+
+// The same for syncing both ways. Nothing in the library is deleted, replaced or renamed without a yes, and Enter never says yes.
+async function settleBack(plan, state, me, on, two, source) {
+  const cloud = /icloud/i.test(source) ? ' iCloud takes them off your other devices too.' : '';
+  if (plan.many) {
+    const r = await ask({
+      type: 'warning', buttons: ['Leave it so', 'Put them back', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `${songs(plan.many.length)} are missing on the ${on}`,
+      detail: `That’s too many at once to be sure you deleted them, so your library stays as it is. Put them back copies them to the ${on} again.\n${listed(plan.many)}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) plan.copy.push(...plan.many);
+  }
+  if (plan.libDel.length) {
+    const who = card.names(state, plan.libDel.map(f => (state.removed[f.key] || {}).by), me);
+    const r = await ask({
+      type: 'warning', buttons: ['Delete from library', `Put them back`, 'Cancel'], defaultId: 2, cancelId: 2, title: 'Q2 Sync',
+      message: `Delete ${songs(plan.libDel.length)} from your library?`,
+      detail: `No longer on the ${on}${who.length ? `, some removed on ${who.join(' and ')}` : ''}. They go to the ${TRASH}.${cloud}${plan.libDel.length > 12 ? ' Cancel and press Preview to see them all in Details.' : ''}\n${listed(plan.libDel, 12)}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) { plan.copy.push(...plan.libDel); plan.libDel = []; }
+  }
+  if (plan.libMove.length) {
+    const r = await ask({
+      type: 'question', buttons: ['Rename them', 'Not now', 'Cancel'], defaultId: 1, cancelId: 2, title: 'Q2 Sync',
+      message: `Rename ${songs(plan.libMove.length)} in your library?`,
+      detail: `They have another name or folder on the ${on}.\n${listed(plan.libMove.map(m => ({ rel: `${m.file.rel} → ${m.toRel}` })))}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) plan.libMove = [];
+  }
+  const over = plan.bring.filter(b => b.over);
+  if (over.length) {
+    const r = await ask({
+      type: 'question', buttons: ['Replace them', 'Not now', 'Cancel'], defaultId: 1, cancelId: 2, title: 'Q2 Sync',
+      message: `Replace ${songs(over.length)} in your library?`,
+      detail: `The ${on} has newer ones. Your library’s go to the ${TRASH}.\n${listed(over)}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) plan.bring = plan.bring.filter(b => !b.over);
+  }
+  const added = plan.bring.filter(b => !b.over);
+  if (added.length && !two.known) {      // the first time there may be many, maybe on purpose only there
+    const r = await ask({
+      type: 'question', buttons: ['Copy to library', `Keep only on the ${on}`, 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `Copy ${songs(added.length)} to your library?`,
+      detail: `They’re only on the ${on} (${fmt(sum(added, 'size'))}). From now on new ones are copied without asking. This first sync deletes nothing from your library.\n${listed(added)}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) { plan.bring = plan.bring.filter(b => b.over); for (const b of added) card.noteKept(state, b.key, b, me); }
+  }
+  return true;
+}
 
 // Asks what the record can't settle, and turns the answers into copies and removals. False: cancelled.
-async function settle(plan, state, me, on) {
+async function settle(plan, state, me, on, two, source) {
+  if (two && !await settleBack(plan, state, me, on, two, source)) return false;
   if (plan.renamed.length) {
     const r = await ask({
       type: 'question', buttons: ['Rename them', 'Copy them again', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
@@ -434,9 +582,73 @@ async function removeEmptyDirs(job, files, root, removed, onlyLeft) {
   for (const d of dirs) { try { if ((await files.list(d)).length === 0) await files.removeDir(d); } catch { } }
 }
 
+// Syncing both ways: does in the library what was done on the device. known is kept up with what was really done.
+async function changeLibrary({ plan, job, drive, state, me, on, srcRoot, known, errors }) {
+  const out = { copied: 0, removed: 0, renamed: 0 }, left = [];
+  const logFile = path.join(app.getPath('userData'), 'library-changes.log');
+  const log = text => { try { fs.appendFileSync(logFile, `${new Date().toISOString()} ${text}\n`); } catch { } };
+  const files = twoway.libraryFiles(p => shell.trashItem(p), log);
+  const gone = f => twoway.stillGone(f, { drive, state, me });
+  const noteGone = f => { card.noteRemoved(state, f.key, { size: f.original || f.size, mtimeMs: f.mtimeMs }, me); delete known[f.key]; left.push({ path: f.src }); };
+  const bring = [];
+  for (const c of plan.bring) { const why = await twoway.mayBring(c); if (why) errors.push(`${c.rel} wasn’t copied to your library: ${why}`); else bring.push(c); }
+
+  for (const { file, was, exact, to } of plan.libMove) {
+    if (job.cancelled) break;
+    try {
+      const why = await gone(file);
+      if (why) throw new Error(why);
+      if (fs.existsSync(to)) throw new Error('there’s another file by that name');
+      // With other tags: the device's is copied, and the old one goes once the new one is there
+      if (!exact) { bring.push({ key: was.key, rel: path.relative(srcRoot, to), src: was.path, dst: to, size: was.size, mtimeMs: was.mtimeMs, mtime: was.mtime, instead: file }); continue; }
+      await files.mkdir(path.dirname(to));
+      await files.rename(file.src, to);
+      const { src } = state.files[file.key] || {};
+      noteGone(file);
+      card.noteSeen(state, was.key, was, me, file.convert === 'aac' ? src || file.original : 0);
+      known[was.key] = twoway.entry(await fsp.stat(to), was);
+      out.renamed++;
+    } catch (e) { errors.push(`Couldn’t rename ${file.rel} in your library: ${e.message}`); }
+  }
+
+  bring.sort((x, y) => inOrder.compare(x.rel, y.rel));
+  const total = sum(bring, 'size');
+  let done = 0, last = 0, now = null;
+  const tick = () => { last = Date.now(); send('progress', { letter: job.letter, title: `Copying ${(now.i + 1).toLocaleString()} of ${bring.length.toLocaleString()} to your library`, file: now.c.rel, done, total }); };
+  await copyAll({
+    files: { ...files, sync: null }, root: srcRoot, list: bring, part: PART, job,
+    onFile: (c, i) => { now = { c, i }; tick(); },
+    onBytes: n => { done += n; if (Date.now() - last > 120) tick(); },
+    onDone: async c => {
+      const there = { size: c.size, mtimeMs: c.mtimeMs };
+      card.noteSeen(state, c.key, there, me);
+      known[c.key] = twoway.entry(await fsp.stat(c.dst), there);
+      out.copied++;
+      if (!c.instead) return;
+      const why = await gone(c.instead);
+      if (why) { errors.push(`${c.instead.rel} stays in your library: ${why}`); return; }
+      try { await files.remove(c.instead.src); noteGone(c.instead); } catch (e) { errors.push(`${c.instead.rel} stays in your library: ${e.message}`); }
+    },
+    onError: (c, e) => { if (!job.cancelled) errors.push(`${c.rel} (to your library): ${e.message}`); },
+  });
+
+  for (const f of plan.libDel) {
+    if (job.cancelled) break;
+    const why = await gone(f);
+    if (why) { errors.push(`${f.rel} stays in your library: ${why}`); continue; }
+    try { await files.remove(f.src); noteGone(f); out.removed++; } catch (e) { errors.push(`${f.rel} stays in your library: ${e.message}`); }
+  }
+  if (left.length) await removeEmptyDirs(job, local, srcRoot, left, true);
+  return out;
+}
+
 async function run(opts, previewOnly) {
   if (jobs.has(opts.drive)) return { error: 'Already running.' };
-  const job = { letter: opts.drive, cancelled: false, stream: null };
+  const { twoWay } = loadSettings();
+  // One that changes the library needs it to itself
+  const both = !!twoWay[opts.key || opts.drive] && !/^(iphone|android):/.test(opts.drive);
+  if ([...jobs.values()].some(j => j.library && (both || j.both))) return { error: 'Another device is being synced. Sync both ways changes your library, so wait until that ends.' };
+  const job = { letter: opts.drive, cancelled: false, stream: null, library: true, both };
   jobs.set(job.letter, job);
   let files = local;
   try {
@@ -466,12 +678,18 @@ async function run(opts, previewOnly) {
     files = await openFiles(drive);
     const state = await card.load(drive.root, files);
     if (!drive.phone && !previewOnly && (usb || !drive.removable) && !Object.keys(state.computers).length && !await firstTime(drive, folder, on)) return { cancelled: true };
+    let two = null, at = null;
+    if (both) {
+      if (aacKey(drive) !== (opts.key || opts.drive)) return { error: `The ${on} changed. Look at its options and try again.` };
+      at = { dir: path.join(app.getPath('userData'), 'twoway'), id: aacKey(drive), source: srcRoot, folder: card.cardKey(folder) };
+      two = await twoway.load(at, state, me);
+    } else if (state.pairs) delete state.pairs[me];      // synced one way: what was missing then says nothing later
     const chosenAac = loadSettings().aac[aacKey(drive)];
     if (chosenAac !== undefined) state.aac = chosenAac;
-    const plan = await buildPlan({ job, files, on, usb, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror, fsType: drive.fs, state, me });
+    const plan = await buildPlan({ job, files, on, usb, srcRoot, cardRoot: drive.root, dstRoot, musicOnly: opts.musicOnly, mirror: opts.mirror && !two, fsType: drive.fs, state, me, two });
     if (!plan) return { cancelled: true };
     if (previewOnly) return { preview: true, summary: summarize(plan, on) };
-    if (!await settle(plan, state, me, on)) return { cancelled: true };
+    if (!await settle(plan, state, me, on, two, srcRoot)) return { cancelled: true };
     // Car stereos play a drive's files in the order they were written, so write them in order
     plan.copy.sort((x, y) => inOrder.compare(x.rel, y.rel));
     const summary = summarize(plan, on);
@@ -482,11 +700,25 @@ async function run(opts, previewOnly) {
       return { error: `Not enough space on the ${on}. You need about ${fmt(needed)} but only ${fmt(drive.free)} is free.`, summary };
     }
 
+    if (plan.bring.length) {
+      const st = await fsp.statfs(srcRoot).catch(() => null), room = st ? st.bavail * st.bsize : Infinity;
+      if (summary.bringBytes > room - 200 * 1024 * 1024) return { error: `Not enough space for your library. The songs from the ${on} need ${fmt(summary.bringBytes)} but only ${fmt(room)} is free.`, summary };
+    }
+
+    // What both have, for the next time: an entry goes only once its song is really gone from both
+    const known = two ? two.songs : null;
+    if (two) {
+      for (const key of Object.keys(known)) if (!plan.present.has(key)) delete known[key];
+      for (const f of plan.seen) if (f.lib) known[f.key] = twoway.entry(f.lib, f.card);
+      for (const key of Object.keys(known)) if (card.decideExtra(state, key, me) === 'kept') delete known[key];
+    }
+    const saveAll = () => (two ? twoway.save(at, state, me, known, () => card.save(drive.root, state, files)) : card.save(drive.root, state, files));
+
     if (!drive.phone) state.kind = drive.kind;
     state.computers[me] = { name, last: new Date().toISOString() };
     for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me, f.src);
-    if (!plan.copy.length && !plan.del.length && !plan.old.length && !plan.renamed.length) {
-      await card.save(drive.root, state, files);
+    if (!plan.copy.length && !plan.del.length && !plan.old.length && !plan.renamed.length && !plan.bring.length && !plan.libDel.length && !plan.libMove.length) {
+      await saveAll();
       forgetAac(drive);
       return { done: true, upToDate: true, summary };
     }
@@ -495,7 +727,7 @@ async function run(opts, previewOnly) {
     let removed = 0;
     // A song's other form goes, and what the record knew of it stays with the song
     const dropOld = async (old, key) => {
-      try { await files.remove(old.path); card.noteRenamed(state, old.key, key); } catch (e) { errors.push(`Couldn’t remove the old copy of ${old.rel}: ${e.message}`); }
+      try { await files.remove(old.path); card.noteRenamed(state, old.key, key); if (two) delete known[old.key]; } catch (e) { errors.push(`Couldn’t remove the old copy of ${old.rel}: ${e.message}`); }
     };
     let renamed = 0;
     const moved = [];
@@ -510,13 +742,16 @@ async function run(opts, previewOnly) {
         card.noteCopied(state, file.key, { size: was.size, mtimeMs: file.mtimeMs, src }, me);
         card.noteRemoved(state, was.key, was, me);
         moved.push(was); renamed++;
+        if (two) { delete known[was.key]; known[file.key] = twoway.entry({ size: file.original || file.size, mtimeMs: file.mtimeMs }, await fsp.stat(file.dst)); }
       } catch (e) { errors.push(`Couldn’t rename ${was.rel}: ${e.message}`); }
     }
     for (const old of plan.old) { if (job.cancelled || files.lost) break; await dropOld(old, old.to); }
     for (const d of plan.del) {
       if (job.cancelled || files.lost) break;
-      try { await files.remove(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
+      try { await files.remove(d.path); if (!d.leftover) { card.noteRemoved(state, d.key, d, me); removed++; if (two) delete known[d.key]; } } catch (e) { errors.push(`Couldn’t remove ${d.rel || d.path}: ${e.message}`); }
     }
+
+    const lib = two ? await changeLibrary({ plan, job, drive, state, me, on, srcRoot, known, errors }) : null;
 
     let done = 0, copied = 0, lastSend = 0, current = null;
     const started = Date.now();
@@ -542,8 +777,9 @@ async function run(opts, previewOnly) {
         if (c.old) await dropOld(c.old, c.key);
         card.noteCopied(state, c.key, { size: c.size, mtimeMs: c.mtimeMs, src: c.original }, me);
         copied++;
+        if (two) { if (c.old) delete known[c.old.key]; known[c.key] = twoway.entry({ size: c.original || c.size, mtimeMs: c.mtimeMs }, await fsp.stat(c.dst)); }
         if (c.replaces) {
-          try { await files.remove(c.replaces.path); card.noteRemoved(state, c.replaces.key, c.replaces, me); moved.push(c.replaces); }
+          try { await files.remove(c.replaces.path); card.noteRemoved(state, c.replaces.key, c.replaces, me); if (two) delete known[c.replaces.key]; moved.push(c.replaces); }
           catch (e) { errors.push(`Couldn’t remove ${c.replaces.rel}: ${e.message}`); }
         }
         // Now and then, so a card pulled out midway still has a record of most of it
@@ -556,11 +792,11 @@ async function run(opts, previewOnly) {
       const speed = `${fmt(done / (time.totalMs / 1000))}/s on average`;
       summary.notes.unshift(time.convertMs > time.totalMs / 2 ? `${speed}, mostly waiting for songs to be converted` : time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
     }
-    if ((opts.mirror || moved.length) && !files.lost) await removeEmptyDirs(job, files, dstRoot, [...plan.del.filter(d => !d.leftover), ...moved], drive.phone || usb || !opts.mirror);
-    try { if (!files.lost) { await card.save(drive.root, state, files); forgetAac(drive); } } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
+    if ((opts.mirror || moved.length || two) && !files.lost) await removeEmptyDirs(job, files, dstRoot, [...plan.del.filter(d => !d.leftover), ...moved], drive.phone || usb || !opts.mirror || !!two);
+    try { if (!files.lost) { await saveAll(); forgetAac(drive); } } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     if (files.sync) { try { await files.sync(drive.root); } catch (e) { errors.push(`Couldn’t finish writing the ${on}: ${e.message}`); } }
     send('progress', { letter: job.letter, index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
-    return { done: true, app: files.inApp ? drive.app.name : null, copied, removed, renamed, errors, stopped: job.cancelled || files.lost, summary };
+    return { done: true, app: files.inApp ? drive.app.name : null, copied, removed, renamed, lib, errors, stopped: job.cancelled || files.lost, summary };
   } catch (e) {
     return { error: e.message };
   } finally {

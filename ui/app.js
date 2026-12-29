@@ -30,8 +30,12 @@ const fmtTime = s => {
 };
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 
+// What a device's own settings go by, as in main.js
+const keyOf = d => (d ? d.id || d.letter : '');
+const bothWays = d => !!d && !d.phone && !!(settings.twoWay || {})[keyOf(d)];
 function options() {
   return {
+    key: keyOf(chosen()),
     source: settings.source,
     drive: $('driveSelect').value,
     subFolder: $('subFolder').value,
@@ -44,7 +48,7 @@ function options() {
 const folderOf = d => (d && d.phone ? 'phoneFolder' : isUsb(d) ? 'usbFolder' : 'subFolder');
 let shownFor = 'subFolder';
 function persist() {
-  const { subFolder, ...rest } = options();
+  const { subFolder, key, ...rest } = options();
   settings = { ...settings, ...rest, [shownFor]: subFolder };
   window.q2.saveSettings(settings);
 }
@@ -157,6 +161,10 @@ function renderPlace(d) {
   $('folderDesc').textContent = phone ? `${d.android ? 'Music is where players look.' : 'Inside the app’s files.'} Leave empty to use no folder.` : `Leave empty to use the whole ${usb ? 'drive' : 'card'}.`;
   $('subFolder').placeholder = phone ? 'No folder' : usb ? 'Whole drive' : 'Card root';
   $('mirrorDesc').textContent = `Removes them from the ${place()} too. Songs from another computer stay unless you say so.`;
+  $('twoWayRow').classList.toggle('hidden', !d || phone);
+  $('twoWay').checked = bothWays(d);
+  $('twoWayDesc').textContent = `Songs you add, change or delete on this ${place()} go to your library too. It asks before deleting, and they go to the ${LINUX ? 'trash' : 'Recycle Bin'}.`;
+  $('mirrorRow').classList.toggle('hidden', bothWays(d));
   $('forgetDesc').textContent = `Songs you chose to keep or leave off this ${place()}. Reset to be asked again.`;
   const folder = folderOf(d);
   if (shownFor !== folder) { shownFor = folder; $('subFolder').value = settings[folder] || ''; }
@@ -306,7 +314,7 @@ function updateButtons() {
   $('refreshBtn').disabled = on;
   $('stopBtn').classList.toggle('hidden', !on);
   $('previewBtn').classList.toggle('hidden', on);
-  for (const id of ['subFolder', 'musicOnly', 'mirror', 'allDrives', 'phoneApp', 'kind', 'aac']) $(id).disabled = on;
+  for (const id of ['subFolder', 'musicOnly', 'mirror', 'twoWay', 'allDrives', 'phoneApp', 'kind', 'aac']) $(id).disabled = on;
   $('ytmBtn').disabled = on || !hasDrive;
   $('ytmFixBtn').disabled = on || !hasDrive;
   $('ytmInstallBtn').disabled = on || !hasDrive;
@@ -383,20 +391,25 @@ async function go(previewOnly) {
   const s = r.summary, results = { summary: s, errors: r.errors || [] };
 
   if (r.preview) {
-    end(!s.copyCount && !s.deleteCount && !s.renameCount && !s.twinCount ? `Your ${on} is already up to date.`
-      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${s.renameCount ? `${plural(s.renameCount, 'file')} to rename, ` : ''}${s.twinCount ? `${plural(s.twinCount, 'song')} you have twice, ` : ''}${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details.' : ''}`,
+    const lib = [s.bringCount && `${plural(s.bringCount, 'file')} to copy`, s.libMoveCount && `${plural(s.libMoveCount, 'file')} to rename`, s.libDelCount && `${plural(s.libDelCount, 'file')} to delete`].filter(Boolean).join(', ');
+    end(!s.copyCount && !s.deleteCount && !s.renameCount && !s.twinCount && !lib && !s.manyCount ? `Your ${on} is already up to date.`
+      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${s.renameCount ? `${plural(s.renameCount, 'file')} to rename, ` : ''}${s.twinCount ? `${plural(s.twinCount, 'song')} you have twice, ` : ''}${plural(s.deleteCount, 'file')} to remove.${lib ? ` In your library: ${lib}.` : ''}${s.manyCount ? ` ${plural(s.manyCount, 'song')} missing there, too many to count as deleted.` : ''} Nothing changed yet.${s.notes.length ? ' See Details.' : ''}`,
     { act: null, ...results });
     return;
   }
 
   if (r.upToDate) {
-    end(`Your ${on} is already up to date.`, { ...results, act: { title: 'Up to date', file: `Everything in your library is already on the ${on}.`, pct: 100 } });
+    end(`Your ${on} is already up to date.`, { ...results, act: { title: 'Up to date', file: s.manyCount || s.skipped.length ? 'Nothing was changed. See Details.' : `Everything in your library is already on the ${on}.`, pct: 100 } });
     tell(`Your ${on} is already up to date.`);
   } else {
     const parts = [];
     if (r.copied) parts.push(`copied ${plural(r.copied, 'file')}`);
     if (r.renamed) parts.push(`renamed ${plural(r.renamed, 'file')}`);
     if (r.removed) parts.push(`removed ${plural(r.removed, 'file')}`);
+    if (r.lib) {
+      const l = [r.lib.copied && `${plural(r.lib.copied, 'file')} copied`, r.lib.renamed && `${plural(r.lib.renamed, 'file')} renamed`, r.lib.removed && `${plural(r.lib.removed, 'file')} deleted`].filter(Boolean).join(', ');
+      if (l) parts.push(`in your library: ${l}`);
+    }
     let msg = parts.length ? parts.join(', ') : 'nothing changed';
     msg = msg[0].toUpperCase() + msg.slice(1);
     if (r.stopped) msg += ' (stopped early)';
@@ -439,6 +452,10 @@ $('kind').addEventListener('change', async () => {
   await refreshDrives();
 });
 $('aac').addEventListener('change', () => { window.q2.setAac($('driveSelect').value, $('aac').checked); clearResults(); });
+$('twoWay').addEventListener('change', () => {
+  settings.twoWay = { ...settings.twoWay, [keyOf(chosen())]: $('twoWay').checked };
+  persist(); clearResults(); renderDevice();
+});
 $('refreshBtn').addEventListener('click', () => refreshDrives());
 $('allDrives').addEventListener('change', () => { persist(); refreshDrives(); });
 for (const id of ['musicOnly', 'mirror']) $(id).addEventListener('change', () => { persist(); clearResults(); });

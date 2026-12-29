@@ -105,6 +105,10 @@ jobs:
         run: |
           node test/rename-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
         timeout-minutes: 5
+      - name: Test the app syncing both ways
+        run: |
+          node test/twoway-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -163,6 +167,15 @@ jobs:
       - name: Test the app with renamed songs
         timeout-minutes: 5
         run: xvfb-run -a node test/rename-app.js dist/linux-unpacked/q2-sync shots /mnt/q2usb
+      - name: Test the app syncing both ways
+        timeout-minutes: 6
+        run: |
+          for p in changes faults computers aac; do
+            sudo mkdir -p /mnt/q2$p && sudo chown "$USER" /mnt/q2$p
+            xvfb-run -a node test/twoway-app.js dist/linux-unpacked/q2-sync shots /mnt/q2$p $p > $p.log 2>&1 & pids="$pids $!"
+          done
+          bad=0; for p in $pids; do wait $p || bad=1; done
+          cat changes.log faults.log computers.log aac.log; exit $bad
       - name: Test the app putting the Q2's firmware on a card
         timeout-minutes: 5
         run: |
