@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('q2', {
   ytmStatus: letter => ipcRenderer.invoke('ytm-status', letter),
   ytmUpdate: (letter, force) => ipcRenderer.invoke('ytm-update', letter, force),
   ytmFix: letter => ipcRenderer.invoke('ytm-fix', letter),
+  ytmSignIn: letter => ipcRenderer.invoke('ytm-signin', letter),
   ytmInstall: letter => ipcRenderer.invoke('ytm-install', letter),
   fwStatus: letter => ipcRenderer.invoke('fw-status', letter),
   fwInstall: letter => ipcRenderer.invoke('fw-install', letter),

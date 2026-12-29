@@ -196,6 +196,10 @@ async function refreshYtm() {
   $('ytmFixBtn').classList.toggle('hidden', !ytm.misplaced);
   $('ytmInstallBtn').classList.toggle('hidden', !usable || !!ytm.misplaced || (ytm.present && !ytm.older));
   $('ytmInstallBtn').textContent = ytm.present ? 'Update app' : 'Install';
+  const at = s => Object.keys(ytm.signIn || {}).filter(n => ytm.signIn[n] === s), out = at('out'), waiting = at('waiting');
+  $('ytmSignInBtn').classList.toggle('hidden', !Object.keys(ytm.signIn || {}).length);
+  $('ytmSignInBtn').textContent = signingIn ? 'Stop waiting' : out.length ? 'Sign in' : 'Sign in again';
+  $('ytmSignInBtn').classList.toggle('accent', out.length > 0 && ytm.present && !ytm.older);
   updateButtons();
   if (!usable) {
     $('ytmTitle').textContent = 'No card to set up';
@@ -224,7 +228,26 @@ async function refreshYtm() {
     $('ytmDesc').textContent = p.current ? 'YouTube changes it every week or two: sync or Update to keep up.'
       : 'Made by an older Q2 Sync: press Update.';
   }
+  if (!ytm.older && out.length) $('ytmDesc').textContent = `${out.join(' and ')}: not signed in yet. Press Sign in, and Q2 Sync takes your account from Firefox.`;
+  else if (!ytm.older && waiting.length) $('ytmDesc').textContent = openOnQ2(waiting);
   updateButtons();
+}
+
+const openOnQ2 = apps => `Your sign-in is on the card. On the Q2, with Wi-Fi on, open ${apps.join(' and then ')}.`;
+let signingIn = false;
+async function signInYtm() {
+  const letter = $('driveSelect').value;
+  if (signingIn) { await window.q2.ytmSignIn(letter); return; }
+  signingIn = true;
+  $('ytmSignInBtn').textContent = 'Stop waiting';
+  setStatus('Looking for your YouTube Music account in Firefox…', letter);
+  const r = await window.q2.ytmSignIn(letter);
+  signingIn = false;
+  await refreshYtm();
+  setStatus('Ready', letter);
+  if (r.cancelled) return;
+  if (r.error) { toast(`Couldn’t sign in: ${r.error}.`, true); return; }
+  toast(r.name ? `Signed in as ${r.name}. ${openOnQ2(r.apps)}` : `${openOnQ2(r.apps)}${r.unchecked ? ' YouTube couldn’t be asked from here, so the Q2 will check it.' : ''}`);
 }
 
 async function updateYtm(force, quiet, letter = $('driveSelect').value) {
@@ -317,6 +340,7 @@ function updateButtons() {
   for (const id of ['subFolder', 'musicOnly', 'mirror', 'twoWay', 'allDrives', 'phoneApp', 'kind', 'aac']) $(id).disabled = on;
   $('ytmBtn').disabled = on || !hasDrive;
   $('ytmFixBtn').disabled = on || !hasDrive;
+  $('ytmSignInBtn').disabled = (on && !signingIn) || !hasDrive;
   $('ytmInstallBtn').disabled = on || !hasDrive;
   $('fwBtn').disabled = on || !hasDrive;
   $('storeEject').disabled = on || !hasDrive || isPhone();
@@ -467,6 +491,7 @@ $('browseBtn').addEventListener('click', async () => {
 });
 $('sourcePath').addEventListener('dblclick', () => settings.source && window.q2.openPath(settings.source));
 
+$('ytmSignInBtn').addEventListener('click', signInYtm);
 $('ytmBtn').addEventListener('click', () => updateYtm(false, false));
 $('ytmFixBtn').addEventListener('click', async () => {
   const letter = $('driveSelect').value;

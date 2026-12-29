@@ -165,6 +165,23 @@ Before the file is ready on the card, all of this must hold, or the card stays a
 The panel also checks the copy on the card again each time it shows it. Q2 Pod's releases aren't signed, so nobody
 can detect a change made by someone in control of the author's own GitHub account.
 
+## YouTube Music sign-in
+
+**Sign in** in the YouTube Music panel signs the Q2 in with the account you use in Firefox on this computer, without
+copying cookies by hand (`signin.js`). It does the same for the store's
+[YouTube](https://github.com/lampsonlnguyen/q2-youtube) app when it's on the card:
+
+1. It reads YouTube's cookies, and no others, from Firefox's own file, also while Firefox is open. If you aren't signed
+   in there, it opens music.youtube.com in Firefox and goes on by itself once you are. Private windows don't count.
+2. It asks YouTube Music whose they are, and shows the name. The cookies go to YouTube and to your card only.
+3. It leaves them on the card in each app's `cookies.txt` (`.ytmusic`, `.youtube`), in place of any earlier sign-in. Open
+   each app on the Q2 with Wi-Fi on: it takes them, checks them and deletes that file.
+
+Until you do, anyone with the card can read that file, and afterwards each app's own `auth.json`: they open your YouTube
+account, so treat the card as a key. Signing out of YouTube in Firefox can sign the Q2 out too. With several Google
+accounts in Firefox, the first one is used. Chrome and Edge encrypt their cookies for themselves only, so they
+can't be used.
+
 ## YouTube Music (256 kbps)
 
 **Install** in the YouTube Music panel puts q2-ytmusic 1.2, which comes with Q2 Sync, on the card, and

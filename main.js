@@ -900,7 +900,10 @@ function ytmPrepare(letter, force) {
 async function ytmStatus(letter) {
   const drive = q2CardOf(letter);
   if (!drive) return { present: false };
-  try { return await require('./ytmusic-core').status(drive.root); } catch { return { present: false }; }
+  try {
+    const s = await require('./ytmusic-core').status(drive.root);
+    return { ...s, signIn: require('./signin').onCard(drive.root) };
+  } catch { return { present: false }; }
 }
 
 async function ytmFix(letter) {
@@ -916,6 +919,55 @@ async function ytmInstall(letter) {
   if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
   ytmBusy = true;
   try { return await require('./ytmusic-core').install(drive.root); } catch (e) { return { error: e.message }; } finally { ytmBusy = false; }
+}
+
+// ------------------------------------------------------------ YouTube Music sign-in (signin.js)
+// Takes the sign-in from Firefox. With none there, opens YouTube Music in Firefox and waits for it, up
+// to ten minutes. Pressed again meanwhile, it stops waiting.
+const SIGNIN_WAIT = 10 * 60000, SIGNIN_EVERY = 3000;
+let signingIn = null;
+async function ytmSignIn(letter) {
+  if (signingIn) { signingIn.stop = true; return { stopping: true }; }
+  const drive = q2CardOf(letter);
+  if (!drive) return { error: 'no card chosen' };
+  if (drive.readOnly) return { error: 'the card is read-only' };
+  if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
+  if (!require('./signin').appsOn(drive.root).length) return { error: 'YouTube Music isn’t on this card' };
+  const me = signingIn = { stop: false };
+  try {
+    const signin = require('./signin'), refused = new Set(), until = Date.now() + SIGNIN_WAIT;
+    for (let first = true; ; first = false) {
+      const now = q2CardOf(letter);
+      if (!now || now.root !== drive.root || !signin.appsOn(drive.root).length) return { error: 'the card was taken out' };
+      // Not while the card is being written: a sync may have started meanwhile
+      if (first || !(jobs.has(letter) || ytmBusy)) {
+        const r = await signin.signIn(drive.root, { refused });
+        if (r.done) return r;
+        if (first) {
+          if (r.unread) return { error: `Firefox’s cookies can’t be read (${r.unread})` };
+          if (!await openInFirefox(signin.MUSIC)) return { error: r.firefox ? 'Firefox didn’t open: sign in to music.youtube.com there and press Sign in again' : 'it’s taken from Firefox, which isn’t on this computer' };
+          send('status', { letter, text: 'Sign in to YouTube Music in Firefox. Q2 Sync goes on by itself.' });
+        }
+      }
+      if (me.stop) return { cancelled: true };
+      if (Date.now() > until) return { error: 'nobody signed in to YouTube Music in Firefox' };
+      for (let t = 0; t < SIGNIN_EVERY && !me.stop; t += 100) await new Promise(r => setTimeout(r, 100));
+      if (me.stop) return { cancelled: true };
+    }
+  } catch (e) { return { error: e.message }; } finally { signingIn = null; }
+}
+// Firefox itself, as it may not be the default browser. On Windows "start" finds it as Run does.
+function openInFirefox(url) {
+  return new Promise(resolve => {
+    const done = err => resolve(!err);
+    if (LINUX) {
+      const child = require('child_process').spawn('firefox', [url], { detached: true, stdio: 'ignore' });
+      child.on('error', done);
+      child.on('spawn', () => { child.unref(); done(); });
+    } else {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process firefox -ArgumentList '${url}' -ErrorAction Stop`], { windowsHide: true, timeout: 20000 }, done);
+    }
+  });
 }
 
 // ------------------------------------------------------------ Q2 Pod firmware (firmware.js)
@@ -1159,6 +1211,7 @@ else {
     ipcMain.handle('ytm-install', (_e, letter) => ytmInstall(letter));
     ipcMain.handle('ytm-status', (_e, letter) => ytmStatus(letter));
     ipcMain.handle('ytm-update', (_e, letter, force) => ytmPrepare(letter, force));
+    ipcMain.handle('ytm-signin', (_e, letter) => ytmSignIn(letter));
     ipcMain.handle('ytm-fix', (_e, letter) => ytmFix(letter));
     createWindow();
     startDriveWatch();

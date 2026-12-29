@@ -7,7 +7,7 @@ const Store = (() => {
   const PLACES = { streaming: 'Streaming', library: 'Library → Apps', games: 'Library → Games', network: 'System settings → Network Services' };
   const CHIPS = [['', 'All'], ['streaming', 'Streaming'], ['library', 'Library'], ['system', 'System']];
   const YTM = { short: 'Your YouTube Music library with endless shuffle', row: 'streaming',
-    desc: 'Shuffle your whole library with no limit, stream over Wi-Fi, or download songs to the card. Sign in once with your YouTube Music cookie. Q2 Sync also prepares Premium audio at 256 kbps for it.' };
+    desc: 'Shuffle your whole library with no limit, stream over Wi-Fi, or download songs to the card. Q2 Sync signs you in with the YouTube Music session in Firefox. Q2 Sync also prepares Premium audio at 256 kbps for it.' };
   let items = [], offline = null, loading = null;
   let page = null, open = null, chip = '', words = '';
   let letter = '', card = {}, checked = {};       // what's on the chosen card, and when it was last checked for updates

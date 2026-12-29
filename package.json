@@ -1,6 +1,6 @@
 {
   "name": "q2-sync",
-  "version": "1.9.3",
+  "version": "1.10.0",
   "description": "Sync your music library to the Shanling Q2 SD card",
   "main": "main.js",
   "author": "jgalvez21",
@@ -30,6 +30,7 @@
       "convert.js",
       "files.js",
       "same.js",
+      "signin.js",
       "twoway.js",
       "iphone.js",
       "kind.js",

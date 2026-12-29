@@ -1,4 +1,8 @@
-**New in 1.9.3**
+**New in 1.10.0**
+
+- **YouTube Music and YouTube on the Q2: sign in to both with one button.** Press Sign in in the YouTube Music panel and Q2 Sync takes your account from Firefox, checks it with YouTube Music and puts it on the card, for each of the two apps that's there. If you aren't signed in there, it opens YouTube Music in Firefox and goes on by itself once you are. No more copying cookies by hand.
+
+**From 1.9.3, which wasn't published**
 
 - When a copy stands still, Q2 Sync says for how long and what it's waiting for: the card or USB drive, or your library (a song iCloud is still downloading). Details say afterwards where it stood still the longest, now also on Windows.
 - The speed shown is that of the last seconds, not the average since the start.
