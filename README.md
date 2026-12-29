@@ -184,7 +184,7 @@ can't be used.
 
 ## YouTube Music (256 kbps)
 
-**Install** in the YouTube Music panel puts q2-ytmusic 1.3, which comes with Q2 Sync, on the card, and
+**Install** in the YouTube Music panel puts q2-ytmusic 1.3.1, which comes with Q2 Sync, on the card, and
 updates an older one without touching your sign-in or settings.
 
 With [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic) 1.2 or later on the card and a YouTube Music
@@ -204,7 +204,9 @@ YouTube has changed its player. When YouTube changes it, the Q2 plays at 128 kbp
 updated again. It takes a couple of seconds and runs outside the window, so the app stays responsive.
 
 If q2-ytmusic was unzipped into a
-folder instead of the card's root (Windows' Extract All does that), **Move it** puts it in place.
+folder instead of the card's root (Windows' Extract All does that), **Move it** puts it in place. If the root has one
+too, that's the one the Q2 opens: **Update app** updates it and takes the other copy's program away. Turn the Q2 off
+and on afterwards, because it keeps an open app in memory.
 
 Nothing is sent anywhere but YouTube, and the player only goes to your card. Mirror mode leaves the
 card's hidden app folders (`.ytmusic`, `.q2`…) alone.

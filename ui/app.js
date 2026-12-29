@@ -221,10 +221,10 @@ async function refreshYtm() {
     $('ytmTitle').textContent = 'There’s a newer q2-ytmusic for this card';
     $('ytmDesc').textContent = 'Update app replaces only the program: your sign-in and settings stay.';
   } else if (!p) {
-    $('ytmTitle').textContent = 'Premium audio isn’t set up yet';
+    $('ytmTitle').textContent = `${ytm.version ? `YouTube Music ${ytm.version} · ` : ''}Premium audio isn’t set up yet`;
     $('ytmDesc').textContent = 'Update prepares YouTube’s player for the Q2 (needs internet).';
   } else {
-    $('ytmTitle').textContent = `Player ${p.id} · prepared ${ago(p.made)}`;
+    $('ytmTitle').textContent = `${ytm.version ? `YouTube Music ${ytm.version} · p` : 'P'}layer ${p.id} · prepared ${ago(p.made)}`;
     $('ytmDesc').textContent = p.current ? 'YouTube changes it every week or two: sync or Update to keep up.'
       : 'Made by an older Q2 Sync: press Update.';
   }
@@ -510,9 +510,10 @@ $('ytmInstallBtn').addEventListener('click', async () => {
   const r = await window.q2.ytmInstall($('driveSelect').value);
   await refreshYtm();
   if (r.error) { setStatus('Ready'); toast(`Couldn’t install YouTube Music: ${r.error}`, true); return; }
-  toast(`YouTube Music ${r.version} is on the card.`);
-  setStatus(`YouTube Music ${r.version} is on the card.`);
   await updateYtm(false, true);
+  // Last, over what updateYtm says: the Q2 keeps an open app in memory, so it would go on with the old one
+  toast(`YouTube Music ${r.version} is on the card.${r.copies ? ' The extra copy in another folder is gone.' : ''} Turn the Q2 off and on again before you open it.`);
+  setStatus(`YouTube Music ${r.version} is on the card.`);
 });
 $('fwBtn').addEventListener('click', putFirmware);
 $('fwNotesBtn').addEventListener('click', () => window.q2.fwNotes());

@@ -47,6 +47,16 @@ const on = n => fs.existsSync(path.join(root, '.ytmusic', n));
   const toast = t => page.waitForFunction(x => document.getElementById('toastText').textContent.includes(x), t, { timeout: 30000 });
   const shot = n => page.screenshot({ path: path.join(shots, `signin-${n}.png`) });
 
+  // An older app at the root, and the new one unzipped by hand in a folder the Q2 never looks in
+  const stray = path.join(root, 'Q2-YouTube-Music-1.3-microSD');
+  fs.cpSync(path.join(root, '.ytmusic'), path.join(stray, '.ytmusic'), { recursive: true });
+  assert.match(await page.textContent('#ytmTitle'), /^YouTube Music 1\.3\.1 · /);
+  const versions = require('../ytmusic/versions.json').app;
+  assert.equal(versions.older.includes(versions.program), false);
+  const r = await page.evaluate(() => window.q2.ytmInstall(chosen().letter));
+  assert.deepEqual(r, { installed: true, version: versions.version, copies: 1 });
+  assert.equal(fs.existsSync(stray), false);
+
   // Nobody signed in to Firefox: it opens there, and waiting can be stopped
   await button('Sign in');
   await shot('before');

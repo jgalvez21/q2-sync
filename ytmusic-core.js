@@ -180,35 +180,47 @@ function isAppDir(dir) {
 // puts it in a folder named after the zip (E:\q2-ytmusic-v1.2-…\.ytmusic), and some unzip into a
 // .ytmusic folder of their own (E:\.ytmusic\.ytmusic). Returns that folder, or null.
 function findMisplaced(cardRoot) {
-  const nested = path.join(cardRoot, '.ytmusic', '.ytmusic');
-  if (!isAppDir(path.join(cardRoot, '.ytmusic')) && isAppDir(nested)) return nested;
+  if (isAppDir(path.join(cardRoot, '.ytmusic'))) return null;      // the one the Q2 opens; others are only copies
+  return copiesOf(cardRoot)[0] || null;
+}
+function copiesOf(cardRoot) {
+  const nested = path.join(cardRoot, '.ytmusic', '.ytmusic'), found = isAppDir(nested) ? [nested] : [];
   let entries = [];
-  try { entries = fs.readdirSync(cardRoot, { withFileTypes: true }); } catch { return null; }
+  try { entries = fs.readdirSync(cardRoot, { withFileTypes: true }); } catch { return found; }
   for (const e of entries) {
     if (!e.isDirectory() || e.name.startsWith('.') || /^(System Volume Information|\$RECYCLE\.BIN)$/i.test(e.name)) continue;
     const dir = path.join(cardRoot, e.name, '.ytmusic');
-    if (isAppDir(dir)) return dir;
+    if (isAppDir(dir)) found.push(dir);
   }
-  return null;
+  return found;
 }
 
-// present: q2-ytmusic is at the card's root. misplaced: it's in a folder instead (where).
+// Takes away the copies the Q2 never opens, left by unzipping by hand: the program's own files, and the
+// folders that leaves empty. Anything else in them stays.
+async function removeCopies(cardRoot, names) {
+  let removed = 0;
+  for (const dir of copiesOf(cardRoot)) {
+    for (const n of names) await fsp.rm(path.join(dir, n), { force: true });
+    for (const d of [dir, path.dirname(dir)]) { if (d !== path.join(cardRoot, '.ytmusic')) await fsp.rmdir(d).catch(() => { }); }
+    removed++;
+  }
+  return removed;
+}
+
+// present: q2-ytmusic is at the card's root. misplaced: it's in a folder instead (where). older: it's one
+// of the releases before the one bundled here. One this doesn't know (a newer release, or a build of your
+// own) isn't, so it is never replaced by an older one. version: the bundled one's, when it's that.
 async function status(cardRoot) {
   const appDir = path.join(cardRoot, '.ytmusic');
   const misplaced = findMisplaced(cardRoot);
   if (misplaced) return { present: false, misplaced: path.relative(cardRoot, misplaced) };
   if (!fs.existsSync(appDir)) return { present: false };
   const p = await readJSON(path.join(appDir, 'player', 'player.json'));
-  return { present: true, older: await isOlder(appDir), player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs && (p.variant || VERSIONS.variant) === playerVariant(p.id).variant } };
+  const program = await fsp.readFile(path.join(appDir, 'q2-ytmusic')).then(sha256, () => null);
+  return { present: true, older: VERSIONS.app.older.includes(program), version: program === VERSIONS.app.program ? VERSIONS.app.version : null, player: p && { id: p.id, sts: p.sts, made: p.made, current: p.qjs === VERSIONS.qjs && p.ejs === VERSIONS.ejs && (p.variant || VERSIONS.variant) === playerVariant(p.id).variant } };
 }
 
 const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
-
-// Is the card's q2-ytmusic one of the releases before the one bundled here? One this doesn't know
-// (a newer release, or a build of your own) isn't, so it is never replaced by an older one.
-async function isOlder(appDir) {
-  try { return VERSIONS.app.older.includes(sha256(await fsp.readFile(path.join(appDir, 'q2-ytmusic')))); } catch { return false; }
-}
 
 // The files of a ZIP as {name, data}: stored or deflated entries, which is what package.py writes.
 function unzip(buf) {
@@ -244,7 +256,8 @@ async function install(cardRoot) {
     await writeAtomic(dst, f.data);
     if (sha256(await fsp.readFile(dst)) !== sha256(f.data)) throw new Error(`${f.name} didn’t copy correctly: check the card`);
   }
-  return { installed: true, version: VERSIONS.app.version };
+  const copies = await removeCopies(cardRoot, files.map(f => path.basename(f.name))).catch(() => 0);      // the app is in place all the same
+  return { installed: true, version: VERSIONS.app.version, copies };
 }
 
 // Moves a misplaced q2-ytmusic to the card's root (a rename: same card, nothing is copied). The

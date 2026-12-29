@@ -73,7 +73,7 @@ const Store = (() => {
         if (r.offline) q.length = 0;      // the rest would fail the same
       } else if (!r.cancelled) {
         last = i.name;
-        if (!player || !player.error) toast(was ? `${i.name} is up to date on your Q2.` : i.kind === 'theme' ? `${i.name} is on your Q2. Choose it in ${placeOnQ2(i)}.` : `${i.name} is on your Q2. Find it in ${placeOnQ2(i, r)}.`);
+        if (!player || !player.error) toast(was ? `${i.name} is up to date on your Q2.${i.key === 'ytmusic' ? ' Turn the Q2 off and on again before you open it.' : ''}` : i.kind === 'theme' ? `${i.name} is on your Q2. Choose it in ${placeOnQ2(i)}.` : `${i.name} is on your Q2. Find it in ${placeOnQ2(i, r)}.`);
         // What it needs to work goes after it
         for (const id of r.needs || []) { const n = items.find(x => x.id === id && x.kind !== 'theme' && !x.dropped); if (n && !(card[n.key]) && !q.includes(n.key)) q.unshift(n.key); }
       }

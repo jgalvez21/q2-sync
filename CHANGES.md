@@ -1,11 +1,12 @@
 **New in 1.10.0**
 
 - **YouTube Music and YouTube on the Q2: sign in to both with one button.** Press Sign in in the YouTube Music panel and Q2 Sync takes your account from Firefox, checks it with YouTube Music and puts it on the card, for each of the two apps that's there. If you aren't signed in there, it opens YouTube Music in Firefox and goes on by itself once you are. No more copying cookies by hand.
-- **YouTube Music 1.3 for the Q2 comes with it.** Press Update app in the same panel: your sign-in stays.
+- **YouTube Music 1.3.1 for the Q2 comes with it.** Press Update app in the same panel: your sign-in stays. The panel shows the version on the card, and a copy unzipped by hand in another folder, which the Q2 never opens, is taken away. Turn the Q2 off and on afterwards.
   - A song goes on from the same point if YouTube cuts the connection.
   - Home and Explore are in the menu, and Search is easy to find: an artist's name gives that artist's songs only, without karaoke.
   - Shuffle Everything and the song count are your library only, and you can add songs to it from Search.
-  - The sign-in isn't lost if Wi-Fi fails, and `.ytmusic/log.txt` says why a song was cut or Premium failed.
+  - The sign-in isn't lost if Wi-Fi fails, and `.ytmusic/log.txt` says why a song was cut or Premium failed. It tells an expired sign-in from an account without Premium.
+  - From 1.3.1 on, the app changes to a newer version on the card by itself once the music stops.
 
 **From 1.9.3, which wasn't published**
 
