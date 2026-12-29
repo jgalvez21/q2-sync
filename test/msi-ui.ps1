@@ -64,7 +64,7 @@ switch ($Do) {
     Get-Process msiexec, 'Q2 Sync' -ErrorAction SilentlyContinue | ForEach-Object { "running: $($_.ProcessName) $($_.MainWindowTitle)" }
   }
   'install' {
-    Press 'Next'; Press 'Install'; Shot 'progress'; Press 'Finish' 90; Ended
+    Press 'Next'; Press 'Install'; Shot 'progress'; if ($env:APP -eq 'open') { Says 'Files in Use'; Press 'OK' }; Press 'Finish' 90; Ended
     $end = (Get-Date).AddSeconds(30)
     while (!($p = Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)) { if ((Get-Date) -gt $end) { throw 'the app did not open' }; Start-Sleep -Milliseconds 300 }
     "The app: $($p.Path)"
