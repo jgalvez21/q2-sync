@@ -2,7 +2,8 @@
 
 - **Windows:** the installer shows its windows, says when this version is already installed (and offers to repair or remove it), and says so if a Q2 Sync from the old Setup .exe has to be removed first.
 - The version is shown in the window.
-- Sync both ways brings a song only once when the device has it twice.
+- **Renaming many songs doesn't duplicate them.** Songs are known by their audio, so new names, folders, tags or covers are recognized, also with FLAC to AAC on or just turned on or off. If another program is still renaming them, Sync both ways stops and changes nothing.
+- Sync both ways brings a song only once when the device has it twice, and two songs that only share a name stay as they are.
 
 **From 1.9.0, which wasn't published**
 

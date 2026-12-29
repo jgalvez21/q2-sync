@@ -101,10 +101,10 @@ function decideExtra(state, key, me) {
 }
 
 // ---- keeping the record
-// lib: {size, mtimeMs}, and src where size is the converted copy's
+// lib: {size, mtimeMs}, and src where size is the converted copy's; then au tells the FLAC by its audio (same.js)
 function noteCopied(state, key, lib, me) {
   const old = state.files[key];
-  state.files[key] = { size: lib.size, mtime: Math.round(lib.mtimeMs), by: me, in: { ...(old && old.in), [me]: 1 }, ...(lib.src ? { src: lib.src } : {}) };
+  state.files[key] = { size: lib.size, mtime: Math.round(lib.mtimeMs), by: me, in: { ...(old && old.in), [me]: 1 }, ...(lib.src ? { src: lib.src } : {}), ...(lib.src && lib.au ? { au: lib.au } : {}) };
   delete state.removed[key];
 }
 // A phone gives a song its own date (android.js). rec.at is that one, for the song dated rec.mtime here: it's learned

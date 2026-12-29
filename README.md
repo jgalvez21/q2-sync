@@ -56,6 +56,9 @@ on the device then go to your library too. Your library is protected:
   or many songs missing at once (over 100, over a tenth of them when that's more than 20, or over half when 5 or more).
 - Each song is checked again right before it goes. Other dates, hours, upper case or accents aren't changes.
 - AAC copies made from FLACs never come back to the library.
+- If the library changes while Q2 Sync compares it, because another program is renaming songs, it stops and changes nothing.
+- No song ends up twice: one that has another name, folder or tags on the other side is known by its audio (FLAC, MP3 and
+  M4A). Two songs that only share a name are never put in each other's place. The same song in two formats counts as two.
 
 If your library is in iCloud, what is deleted there also goes from your other devices. What was done in the library is
 written in `library-changes.log`, next to the app's settings.

@@ -1,7 +1,7 @@
 // Q2 Sync itself syncing both ways: songs added, changed, renamed and deleted on the drive, and all that must not delete
 // anything in the library.
 //   node test/twoway-app.js APP SCREENSHOTS_DIR DEVICE [PART]    (a drive: E: on Windows, a folder in /mnt on Linux)
-// PART: changes, duplicates, faults, computers or aac. They don't depend on each other: with a DEVICE each they can run at once.
+// PART: changes, duplicates, renames, faults, computers or aac. They don't depend on each other: with a DEVICE each they can run at once.
 'use strict';
 const assert = require('node:assert');
 const fs = require('fs');
@@ -185,6 +185,63 @@ const read = (base, rel) => fs.readFileSync(path.join(base, rel));
   for (const c of ['one', 'two']) assert.equal((await sync(c)).title, 'Up to date');
   },
 
+  // ---- the whole library renamed by another program to "Album Artist - Song", with and without other tags
+  async renames() {
+  const N = 40, name = i => `Artist ${i % 4} - Song ${i}`;
+  const text = s => Buffer.concat([Buffer.from('ID3\x03\0\0\0\0'), Buffer.from([s.length >> 7, s.length & 127]), Buffer.from(s)]);
+  const box = (type, data) => { const h = Buffer.alloc(8); h.writeUInt32BE(data.length + 8); h.write(type, 4, 'latin1'); return Buffer.concat([h, data]); };
+  // The same length and audio kind for all, so that only the audio tells them apart
+  const audio = i => Buffer.concat([Buffer.from([255, 251, 144, i, i ^ 90]), Buffer.alloc(40000, i)]);
+  const KIND = ['mp3', 'm4a', 'flac'];
+  const plain = Array.from({ length: N }, (_, i) => (i % 3 === 2 ? makeFlac({ seconds: 0.5 }) : null));
+  const make = (i, tags) => {
+    if (i % 3 === 0) return Buffer.concat([text(tags), audio(i)]);
+    if (i % 3 === 1) return Buffer.concat([box('ftyp', Buffer.from('M4A ')), box('moov', Buffer.from(tags)), box('mdat', audio(i))]);
+    const b = Buffer.from(plain[i]); b.fill(i + 1, 26, 42);      // what its audio adds up to
+    const extra = Buffer.alloc(4 + tags.length); extra[0] = 1; extra.writeUIntBE(tags.length, 1, 3);
+    return Buffer.concat([b.subarray(0, 42), extra, b.subarray(42)]);
+  };
+  const fill = tags => { for (let i = 0; i < N; i++) put(lib('one'), `A${i % 5}/${i}.${KIND[i % 3]}`, make(i, tags)); };
+  const rename = (i, tags) => { const from = `A${i % 5}/${i}.${KIND[i % 3]}`, to = `${name(i)}.${KIND[i % 3]}`; if (tags) { rm(lib('one'), from); put(lib('one'), to, make(i, tags), T + 5000); } else move(lib('one'), from, to); };
+  const all_ = new Array(N).fill(0).map((_, i) => i);
+  const equal = why => { const l = files(lib('one')); assert.equal(l.length, N, why); assert.deepEqual(files(dev), l, why); for (const f of raw(dev)) assert.ok(read(dev, f).equals(read(lib('one'), f)), `${why}: ${f}`); };
+
+  // Synced before, then renamed: half of them first, then the rest, which also get other tags
+  fill('one'); await sync('one', [['Sync your music', 'Use this one']]); equal('at first');
+  for (const i of all_.slice(0, 20)) rename(i);
+  await sync('one', [['Rename 20', 'Rename them']]); equal('half renamed');
+  for (const i of all_.slice(20)) rename(i, 'other tags that take more room');
+  await sync('one', [['Rename 20', 'Rename them']], { shot: 'renames' }); equal('renamed with other tags');
+  assert.equal((await sync('one')).title, 'Up to date');
+
+  // Never synced both ways (or at all) before the renaming
+  for (const both of [false, null]) {
+    wipe(); fs.rmSync(path.join(work, 'one'), { recursive: true });
+    fill('one');
+    if (both === false) await sync('one', [['Sync your music', 'Use this one']], { both }); else { fs.cpSync(lib('one'), dev, { recursive: true, preserveTimestamps: true }); }
+    for (const i of all_) rename(i, i % 2 && 'other tags that take more room');
+    await sync('one', [...(both === null ? [['Sync your music', 'Use this one']] : []), ['Rename 40', 'Rename them']]); equal(`first both ways, ${both}`);
+    assert.equal((await sync('one')).title, 'Up to date');
+  }
+
+  // Being renamed while Q2 Sync asks: it stops, and does it the next time
+  move(lib('one'), `${name(0)}.mp3`, 'X/0.mp3');
+  const was = files(dev);
+  const r = await sync('one', [['Rename 1', 'Rename them']], { before: () => move(lib('one'), `${name(3)}.mp3`, 'X/3.mp3') });
+  assert.match(r.what, /changing right now/); assert.deepEqual(files(dev), was);
+  await sync('one', [['Rename 2', 'Rename them']]); equal('after it was changing');
+
+  // Two songs by the same name are two songs: a (1), one name that changes hands, and one on each side
+  put(lib('one'), 'Artist - Hit.mp3', make(60, 'studio')); put(lib('one'), 'Artist - Hit(1).mp3', make(63, 'live'), T + 100);
+  await sync('one'); assert.equal(files(dev).length, N + 2);
+  move(lib('one'), 'Artist - Hit.mp3', 'tmp.mp3'); move(lib('one'), 'Artist - Hit(1).mp3', 'Artist - Hit.mp3'); move(lib('one'), 'tmp.mp3', 'Artist - Hit(1).mp3');
+  await sync('one');
+  for (const f of ['Artist - Hit.mp3', 'Artist - Hit(1).mp3']) assert.ok(read(dev, f).equals(read(lib('one'), f)), f);
+  put(lib('one'), 'Artist - Both.mp3', make(66, 'here')); put(dev, 'Artist - Both.mp3', make(69, 'there!'), T + 9000);
+  assert.match((await sync('one')).details, /another song on the USB drive has this name|another song on the card has this name/);
+  assert.ok(read(lib('one'), 'Artist - Both.mp3').equals(make(66, 'here')) && read(dev, 'Artist - Both.mp3').equals(make(69, 'there!')));
+  },
+
   // ---- must not delete anything in the library
   async faults() {
   for (let i = 1; i <= 12; i++) { put(lib('one'), `Art/S${i}.mp3`, song(i)); all.push(`Art/S${i}.mp3`); }
@@ -269,6 +326,24 @@ const read = (base, rel) => fs.readFileSync(path.join(base, rel));
   assert.deepEqual(files(lib('aac')), ['F3.flac', 'F4.flac', 'F5.flac', 'F6.flac', 'Sub/One.flac']);
   assert.deepEqual(files(dev), ['F3.m4a', 'F4.m4a', 'F5.m4a', 'F6.m4a', 'Sub/One.m4a']);
 
+  // Renamed in the library with the copy there, one of them with other tags; then off, and on again with the drive full,
+  // renaming at the same time: never in both forms
+  const retag = (from, to) => { const b = read(lib('aac'), from), add = Buffer.alloc(304); add[0] = 1; add.writeUIntBE(300, 1, 3); rm(lib('aac'), from); put(lib('aac'), to, Buffer.concat([b.subarray(0, 42), add, b.subarray(42)]), T + 7000); };
+  for (const [i, f] of files(lib('aac')).entries()) { const b = read(lib('aac'), f); b.fill(i + 1, 26, 42); put(lib('aac'), f, b, T + 6000); }      // their audio's sums, which these lack
+  rm(dev, 'F3.m4a');      // changed above
+  await sync('aac');
+  const forms = (ext, why) => { assert.deepEqual(files(dev), files(lib('aac')).map(f => f.replace(/flac$/, ext)), why); };
+  move(lib('aac'), 'F3.flac', 'Artist - F3.flac'); retag('F4.flac', 'Artist - F4.flac');
+  await sync('aac', [['Rename 2', 'Rename them']]); forms('m4a', 'renamed');
+  await sync('aac', [['with your FLACs', 'Replace them']], { aac: true }); forms('flac', 'off');
+  assert.equal((await sync('aac')).title, 'Up to date');
+  await sync('aac', [['with AAC copies', 'Replace them']], { aac: true }); forms('m4a', 'on with the drive full');
+  move(lib('aac'), 'F5.flac', 'Artist - F5.flac'); retag('F6.flac', 'Artist - F6.flac');
+  await sync('aac', [['Rename 2', 'Rename them'], ['with your FLACs', 'Replace them']], { aac: true }); forms('flac', 'off and renamed');
+  move(lib('aac'), 'Artist - F5.flac', 'F5.flac'); retag('Artist - F6.flac', 'F6.flac');
+  await sync('aac', [['Rename 2', 'Rename them'], ['with AAC copies', 'Replace them']], { aac: true }); forms('m4a', 'on and renamed');
+  assert.equal((await sync('aac')).title, 'Up to date');
+  assert.equal(files(lib('aac')).length, 5);
   },
   };
   for (const [name, run] of Object.entries(parts)) {
