@@ -1,7 +1,7 @@
 // The .msi's windows. electron-builder's one-click .msi has none at all: opened with a double click it shows nothing while
 // it installs, nor says what went wrong. This adds WiX's usual ones to its project: welcome, install, progress and the
-// end, or repair and remove when it's installed already. It also stops where the old Setup .exe (1.7.0 or older) is
-// still installed: both use the same folder, so removing that one afterwards would take this one's files.
+// end, or repair and remove when it's installed already. It also installs over the old Setup .exe (1.7.0 or older), which
+// uses the same folder: its uninstaller and its entry in Windows' list of apps go, as they would take this one's files.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -9,13 +9,11 @@ const { UUID } = require('builder-util-runtime');
 const { build, productName, version } = require('../package.json');
 
 const ELECTRON_BUILDER = UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3');     // what the Setup's id is made with
+const OLD = UUID.v5(build.appId, ELECTRON_BUILDER);
 const go = (dialog, control, to, when, order = 1) => `<Publish Dialog="${dialog}" Control="${control}" Event="NewDialog" Value="${to}" Order="${order}">${when}</Publish>`;
 
 const windows = `
-    <Property Id="OLDSETUP">
-      <RegistrySearch Id="OldSetup" Root="HKCU" Key="Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${UUID.v5(build.appId, ELECTRON_BUILDER)}" Name="UninstallString" Type="raw"/>
-    </Property>
-    <Condition Message="An older ${productName} is installed. Remove it first in Settings, Apps, and open this again. Your settings stay.">Installed OR NOT OLDSETUP</Condition>
+    <Property Id="REINSTALLMODE" Value="amus"/>
     <WixVariable Id="WixUIDialogBmp" Value="${path.join(__dirname, 'msi-side.bmp')}"/>
     <WixVariable Id="WixUIBannerBmp" Value="${path.join(__dirname, 'msi-top.bmp')}"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
@@ -42,18 +40,28 @@ const windows = `
     <UIRef Id="WixUI_Common"/>
 `;
 
+// What the old Setup leaves that this one's files don't replace. Whether it's still installed or only half gone doesn't matter.
+const oldSetup = `
+      <Component Id="OldSetup" Guid="7d0c3b52-6f0e-4c1b-9a53-2f1e8f6f7a10">
+        <RegistryValue Root="HKCU" Key="Software\\${productName}" Name="msi" Type="integer" Value="1" KeyPath="yes"/>
+        <RemoveRegistryKey Root="HKCU" Key="Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${OLD}" Action="removeOnInstall"/>
+        <RemoveRegistryKey Root="HKCU" Key="Software\\${OLD}" Action="removeOnInstall"/>
+        <RemoveFile Id="OldUninstaller" Name="Uninstall ${productName}.exe" On="install"/>
+        <RemoveFile Id="OldUninstallerIcon" Name="uninstallerIcon.ico" On="install"/>
+      </Component>`;
+
 // What the windows say. Someone who opens it again has to see that it's installed, not wonder whether it opened.
 const texts = {
   WelcomeDlgTitle: `{\\WixUI_Font_Bigger}${productName} ${version}`,
-  WelcomeDlgDescription: `This installs ${productName} ${version}. If you have an earlier .msi version it's replaced, and your settings stay. Close ${productName} first if it's open.`,
+  WelcomeDlgDescription: `This installs ${productName} ${version}. If you have an earlier version it's replaced, and your settings stay. Close ${productName} first if it's open.`,
   MaintenanceWelcomeDlgTitle: `{\\WixUI_Font_Bigger}${productName} ${version} is already installed`,
   MaintenanceWelcomeDlgDescription: `You don't have to do anything: open ${productName} from the Start menu. To repair or remove it, click Next. Otherwise click Cancel.`,
 };
 
 module.exports = async file => {
-  const project = fs.readFileSync(file, 'utf8'), at = '    <Directory Id="TARGETDIR"';
-  if (project.split(at).length !== 2) throw new Error('electron-builder’s .msi project has changed: see build/msi.js');
-  fs.writeFileSync(file, project.replace(at, () => windows + at));
+  const project = fs.readFileSync(file, 'utf8'), at = '    <Directory Id="TARGETDIR"', files = '<ComponentGroup Id="ProductComponents" Directory="APPLICATIONFOLDER">';
+  if (project.split(at).length !== 2 || project.split(files).length !== 2) throw new Error('electron-builder’s .msi project has changed: see build/msi.js');
+  fs.writeFileSync(file, project.replace(at, () => windows + at).replace(files, () => files + oldSetup));
   // Next to the project, where light.exe runs: package.json names it
   fs.writeFileSync(path.join(path.dirname(file), 'texts.wxl'), `<?xml version="1.0" encoding="utf-8"?>
 <WixLocalization Culture="en-us" xmlns="http://wixtoolset.org/schemas/v4/wxl">

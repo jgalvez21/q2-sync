@@ -1,6 +1,10 @@
-**New in 1.9.1**
+**New in 1.9.2**
 
-- **Windows:** the installer shows its windows, says when this version is already installed (and offers to repair or remove it), and says so if a Q2 Sync from the old Setup .exe has to be removed first.
+- **Windows:** the installer goes over any earlier Q2 Sync, also one from the old Setup .exe or what was left of it, without asking you to remove anything first. Your settings stay.
+
+**From 1.9.1, which wasn't published**
+
+- **Windows:** the installer shows its windows, says when this version is already installed (and offers to repair or remove it).
 - The version is shown in the window.
 - **Renaming many songs doesn't duplicate them.** Songs are known by their audio, so new names, folders, tags or covers are recognized, also with FLAC to AAC on or just turned on or off. If another program is still renaming them, Sync both ways stops and changes nothing.
 - Sync both ways brings a song only once when the device has it twice, and two songs that only share a name stay as they are.
@@ -14,6 +18,6 @@
 **From 1.8.0, which wasn't published**
 
 - **Renamed songs aren't copied twice.** Q2 Sync finds them on the card or USB drive under the old name and asks. It also asks before copying a song your library has twice.
-- **Windows:** the installer is now an .msi inside a ZIP. If you have 1.7.0 or older, remove it first in Settings → Apps: your settings stay.
+- **Windows:** the installer is now an .msi inside a ZIP.
 
 **What has been tried:** everything above, with the app itself on pretend drives and made-up libraries. Not yet tried on a real USB drive or card, nor with a library in iCloud.

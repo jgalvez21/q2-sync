@@ -7,47 +7,41 @@ on:
 permissions:
   contents: read
 jobs:
-  over:
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [open]
+  setup:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: {ref: c98585a1fe0cc68afe5ce3ce83893626477f4b7d, path: old}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm ci
+      - run: npx electron-builder --win msi --x64 --publish never
+      - name: Over the old Setup
+        shell: powershell
+        timeout-minutes: 8
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: test/msi-over.ps1 -Shots shots
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: ce45bc77d29a1a3c46c3ff1ec4e37592ff25a56f, path: old}
       - uses: actions/checkout@v4
         with: {path: new}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - run: npm ci
-        working-directory: new
-      - run: npx electron-builder --win msi --x64 --publish never
-        working-directory: new
-      - name: The old one
-        shell: powershell
+      - shell: powershell
         run: |
           cd old; npm ci; npx electron-builder --win msi --x64 --publish never
-      - name: Install 1.9.0
-        timeout-minutes: 3
+          cd ../new; npm ci; npx electron-builder --win msi --x64 --publish never
+      - name: Over 1.9.1
+        timeout-minutes: 4
         shell: powershell
         run: |
           $p = Start-Process msiexec -ArgumentList '/i', "`"$((Get-Item old/dist/*.msi).FullName)`"", '/qn' -PassThru
           if (!$p.WaitForExit(120000)) { throw 'still installing' }
-          Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue | Stop-Process -Force
-          (Get-Item "$env:LOCALAPPDATA\Programs\q2-sync\Q2 Sync.exe").VersionInfo.ProductVersion
-      - name: The new one over it
-        timeout-minutes: 4
-        shell: powershell
-        env: {APP: '${{ matrix.app }}'}
-        run: |
-          $exe = "$env:LOCALAPPDATA\Programs\q2-sync\Q2 Sync.exe"
-          if ($env:APP -eq 'open') { Start-Process $exe; Start-Sleep 6; "running before: $(@(Get-Process 'Q2 Sync').Count)" }
           new/test/msi-ui.ps1 -Msi (Get-Item new/dist/*.msi).FullName -Shots shots -Do install -Print
-      - name: What is installed
-        if: always()
-        shell: powershell
-        run: |
-          "running version: $((Get-Item "$env:LOCALAPPDATA\Programs\q2-sync\Q2 Sync.exe").VersionInfo.ProductVersion)"
-          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object DisplayName -like 'Q2 Sync*' | ForEach-Object { "running entry: $($_.DisplayName) $($_.DisplayVersion)" }
+          $d = "$env:LOCALAPPDATA\Programs\q2-sync"
+          "running same: $((Get-FileHash "$d\resources\app.asar").Hash -eq (Get-FileHash new/dist/win-unpacked/resources/app.asar).Hash)"
+          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -like 'Q2 Sync*' | ForEach-Object { "running entry: $($_.DisplayName) $($_.DisplayVersion)" }

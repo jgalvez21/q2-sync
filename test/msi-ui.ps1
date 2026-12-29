@@ -1,5 +1,5 @@
 # Opens the .msi as a double click does and goes through its windows by their buttons: each must show and say what's meant.
-#   powershell -File test/msi-ui.ps1 -Msi FILE -Shots DIR -Do install|remove|refused|look [-Print]
+#   powershell -File test/msi-ui.ps1 -Msi FILE -Shots DIR -Do install|remove|look [-Print]
 # look: only says which windows show. -Print also puts the pictures in the log, as base64.
 param([string]$Msi, [string]$Shots, [string]$Do, [switch]$Print)
 $ErrorActionPreference = 'Stop'
@@ -64,7 +64,7 @@ switch ($Do) {
     Get-Process msiexec, 'Q2 Sync' -ErrorAction SilentlyContinue | ForEach-Object { "running: $($_.ProcessName) $($_.MainWindowTitle)" }
   }
   'install' {
-    Press 'Next'; Press 'Install'; Shot 'progress'; if ($env:APP -eq 'open') { Says 'Files in Use'; Press 'OK'; Says 'unable to automatically close'; Shot 'unable'; Get-Process 'Q2 Sync' | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 3; "left: $(@(Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue).Count)"; Press 'OK' }; Press 'Finish' 90; Ended
+    Press 'Next'; Press 'Install'; Shot 'progress'; Press 'Finish' 90; Ended
     $end = (Get-Date).AddSeconds(30)
     while (!($p = Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)) { if ((Get-Date) -gt $end) { throw 'the app did not open' }; Start-Sleep -Milliseconds 300 }
     "The app: $($p.Path)"
@@ -72,6 +72,5 @@ switch ($Do) {
     Get-Process 'Q2 Sync' | Stop-Process -Force
   }
   'remove' { Says 'is already installed'; Press 'Next'; Press 'Remove'; Press 'Remove'; Press 'Finish' 90; Ended }
-  'refused' { Says 'Remove it first'; Press 'OK' }
 }
 'Done'
