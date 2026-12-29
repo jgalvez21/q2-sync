@@ -11,7 +11,8 @@ function Entries() { @(Get-ChildItem $list -ErrorAction SilentlyContinue | Where
 function Setup() {
   $p = Start-Process (Get-Item old/*.exe).FullName -ArgumentList '/S' -PassThru
   if (!$p.WaitForExit(90000)) { throw 'the old Setup is still running' }
-  Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue | Stop-Process -Force
+  $end = (Get-Date).AddSeconds(30)
+  while ($q = Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue) { if ((Get-Date) -gt $end) { throw 'the old one is still running' }; $q | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
   $script:old = Entries | Where-Object { $_.GetValue('UninstallString') -like '*Uninstall Q2 Sync.exe*' }
   if (!$old) { throw 'the old Setup left no entry: this proves nothing' }
   "Old: $($old.Name) $($old.GetValue('DisplayVersion'))"

@@ -69,7 +69,9 @@ switch ($Do) {
     while (!($p = Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)) { if ((Get-Date) -gt $end) { throw 'the app did not open' }; Start-Sleep -Milliseconds 300 }
     "The app: $($p.Path)"
     Start-Sleep 2; Shot 'app'
-    Get-Process 'Q2 Sync' | Stop-Process -Force
+    # Closed for good: while one is still ending, the installer rightly says that its files are in use
+    $end = (Get-Date).AddSeconds(30)
+    while ($p = Get-Process 'Q2 Sync' -ErrorAction SilentlyContinue) { if ((Get-Date) -gt $end) { throw 'the app is still running' }; $p | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
   }
   'remove' { Says 'is already installed'; Press 'Next'; Press 'Remove'; Press 'Remove'; Press 'Finish' 90; Ended }
 }
