@@ -13,7 +13,7 @@ module.exports = {
     const out = [];
     for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
       const f = { name: e.name, dir: e.isDirectory(), file: e.isFile() };
-      if (f.file) { try { const st = await fsp.stat(path.join(dir, e.name)); Object.assign(f, { size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime }); } catch { f.failed = true; } }
+      if (f.file) { try { const st = await fsp.stat(path.join(dir, e.name)); Object.assign(f, { size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime, blocks: st.blocks }); } catch { f.failed = true; } }
       out.push(f);
     }
     return out;

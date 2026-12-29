@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { sameSong, findSame } = require('../same');
+const { sameSong, sameAudio, findSame } = require('../same');
 const { makeFlac } = require('./make-flac');
 
 const T = Date.parse('2026-12-20T10:00:00Z');
@@ -75,4 +75,21 @@ test('a song converted to AAC is known by the FLAC it came from', async t => {
   assert.deepEqual((await find({ fresh: [s], gone: [was], files })).renamed, [{ file: s, was, exact: true }]);
   files[was.key].mtime = T - 60000;
   assert.deepEqual((await find({ fresh: [s], gone: [was], files })).copy, [s]);
+});
+
+test('the audio tells a song, whatever its tags and their size', async t => {
+  const put = folder(t), a = noise(90000), b = changed(a, 45000);
+  const id3 = n => Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, n >> 7, n & 127]), Buffer.alloc(n, 65)]);
+  const v1 = Buffer.concat([Buffer.from('TAG'), Buffer.alloc(125)]);
+  const box = (type, data) => { const h = Buffer.alloc(8); h.writeUInt32BE(data.length + 8); h.write(type, 4, 'latin1'); return Buffer.concat([h, data]); };
+  const plain = put('a.mp3', a);
+  assert.ok(await sameAudio(plain, put('b.mp3', Buffer.concat([id3(300), a, v1]))));
+  assert.ok(!await sameAudio(plain, put('c.mp3', Buffer.concat([id3(300), b]))), 'another song');
+  assert.ok(await sameAudio(put('a.m4a', Buffer.concat([box('moov', a.subarray(0, 50)), box('mdat', a)])), put('b.m4a', Buffer.concat([box('mdat', a), box('moov', a.subarray(0, 900))]))));
+  assert.ok(!await sameAudio(put('c.m4a', box('mdat', a)), put('d.m4a', box('mdat', b))));
+  for (const [i, d] of [Buffer.alloc(0), Buffer.from('ID3'), Buffer.alloc(16), box('mdat', a).subarray(0, 6)].entries()) for (const x of ['mp3', 'm4a', 'flac']) await sameAudio(put(`${i}.${x}`, d), plain);
+  // Renamed with longer tags: found, and copied for its tags
+  const old = put('old.mp3', Buffer.concat([id3(100), a])), now = put('new.mp3', Buffer.concat([id3(500), a])), other = put('other.mp3', Buffer.concat([id3(500), b]));
+  const r = await find({ fresh: [song(now, 'new.mp3'), song(other, 'other.mp3')], gone: [gone(old, 'old.mp3')] });
+  assert.deepEqual([r.renamed.map(x => [x.file.rel, x.was.rel, x.exact]), r.copy.map(c => c.rel)], [[['new.mp3', 'old.mp3', false]], ['other.mp3']]);
 });

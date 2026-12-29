@@ -9,7 +9,7 @@ const { execFile } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
-const { findSame } = require('./same');
+const { findSame, audioKey, shortKey } = require('./same');
 const { kindOf } = require('./kind');
 const twoway = require('./twoway');
 const aac = require('./convert');
@@ -211,6 +211,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   }, null, () => plan.unread++);
   if (job.cancelled) return null;
   plan.libraryFiles = library.length;
+  if (two) plan.names = new Set(library.map(f => f.rel));
   const byKey = new Map(), leftOff = [];
   // Whether what's missing on the device can be trusted to have been deleted there
   const readable = !unreadThere && [...onCard.values()].some(f => twoway.isAudio(f.name));
@@ -265,12 +266,13 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     if (what === 'same' && aac.isList(name) && !!convert !== !!(state.files[key] || {}).src) what = 'copy';
     if (convert === 'aac' && (what === 'copy' || what === 'ask' || what === 'gone')) file.size = await aac.estimate(full, st.size);
     switch (what) {
-      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0, lib: { size: st.size, mtimeMs: st.mtimeMs } }); if (old) plan.old.push({ ...old, to: key }); break;
+      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0, from: convert === 'aac' && !twoway.onlyInCloud(st) ? full : null, lib: { size: st.size, mtimeMs: st.mtimeMs } }); if (old) plan.old.push({ ...old, to: key }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
       case 'gone': plan.libDel.push({ ...file, base }); break;
       case 'unsure': plan.notHere++; break;
       case 'suspect': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one that is much smaller, maybe damaged: your library’s stays`); break;
+      case 'other': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — another song on the ${on} has this name: both stay as they are`); break;
       case 'bring': plan.bring.push({ key, rel, src: existing.full, dst: full, size: existing.size, mtimeMs: existing.mtimeMs, mtime: existing.mtime, over: { size: st.size, mtimeMs: st.mtimeMs } }); break;
       case 'taken': plan.taken++; plan.same++; card.noteTaken(state, key, me); break;
       case 'left-off': leftOff.push(file); break;
@@ -296,7 +298,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
       const gone = [...onCard].filter(([key, f]) => !keep.has(key) && wanted(f.name, true) && !(downloads && f.full.startsWith(downloads)))
         .map(([key, f]) => ({ key, path: f.full, rel: path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs }));
       const there = [...byKey].filter(([key]) => onCard.has(key)).map(([, f]) => f);
-      const found = await findSame({ fresh, gone, there, files: state.files, job });
+      const found = await findSame({ fresh, gone, there, files: state.files, job, onRead: comparing(job) });
       if (job.cancelled) return null;
       plan.copy = [...fixed, ...found.copy]; plan.renamed = found.renamed; plan.twins = found.twins;
     }
@@ -322,6 +324,8 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   return plan;
 }
 
+const comparing = job => (n, of) => { if (n % 50 === 0) send('status', { letter: job.letter, late: true, text: `Comparing songs by their audio… ${n.toLocaleString()}${of ? ` of ${of.toLocaleString()}` : ''}` }); };
+
 // Syncing both ways: the device's songs that the library doesn't have, and the library's that were deleted there.
 async function planBack({ plan, two, job, on, state, me, onCard, keep, library, downloads, srcRoot, dstRoot }) {
   plan.present = new Set([...keep, ...onCard.keys()]);      // keep has every name of the library's songs
@@ -335,6 +339,7 @@ async function planBack({ plan, two, job, on, state, me, onCard, keep, library, 
   const gone = [];
   for (const [key, f] of onCard) {
     if (keep.has(key) || !wanted(f.name, true) || (downloads && f.full.startsWith(downloads))) continue;
+    if (taken.has(key)) continue;
     const x = { key, path: f.full, rel: path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs, mtime: f.mtime, made: isMade(f) };
     const b = two.songs[key], rec = state.files[key], kind = card.decideExtra(state, key, me);
     if (kind === 'kept') { kept++; continue; }
@@ -344,7 +349,7 @@ async function planBack({ plan, two, job, on, state, me, onCard, keep, library, 
     if (!whole && (plan.unread || b)) { unsure++; continue; }
     if (state.aac && aac.isList(f.name)) continue;            // names the converted songs
     if (!twoway.isAudio(f.name) && !withSongs.has(path.dirname(f.full))) continue;      // a picture that has nothing to do with songs
-    if (taken.has(key) || twoway.garbled(x.rel)) continue;
+    if (twoway.garbled(x.rel)) continue;
     fresh.push(x);
   }
 
@@ -362,12 +367,12 @@ async function planBack({ plan, two, job, on, state, me, onCard, keep, library, 
       const was = fresh.find(n => /\.m4a$/i.test(n.rel) && twoway.thereSame(f.base, n));
       if (was) move(f, was, true);
     }
-    const { renamed } = await findSame({ fresh: plan.libDel.filter(f => !f.convert), gone: fresh.filter(n => !n.made), there: [], files: state.files, job });
+    const { renamed } = await findSame({ fresh: plan.libDel.filter(f => !f.convert), gone: fresh.filter(n => !n.made), there: [], files: state.files, job, onRead: comparing(job) });
     for (const r of renamed) move(r.file, r.was, r.exact);
   }
   copies += fresh.filter(n => n.made).length;
   fresh = fresh.filter(n => !n.made);
-  const dup = await twoway.alreadyThere(fresh, library, job);
+  const dup = await twoway.alreadyThere(fresh, library, job, comparing(job));
   for (const [n, f] of dup) plan.notes.push(`${n.rel} — only on the ${on}: the same song as ${f.rel}`);
   const place = twoway.placer(srcRoot, library.map(f => f.rel));
   for (const n of fresh) if (!dup.has(n)) { const dst = place(n.rel); plan.bring.push({ key: n.key, rel: path.relative(srcRoot, dst), src: n.path, dst, size: n.size, mtimeMs: n.mtimeMs, mtime: n.mtime }); }
@@ -384,6 +389,16 @@ async function planBack({ plan, two, job, on, state, me, onCard, keep, library, 
   if (unsure) plan.skipped.push(`${songs(unsure)} only on the ${on} were left as they are: part of your library couldn’t be read, or it’s empty`);
   if (kept) plan.notes.push(`${songs(kept)} only on the ${on}, as you chose (Conflict answers → Reset asks again)`);
   if (copies) plan.notes.push(`${songs(copies)} converted to AAC from a FLAC that isn’t in this library: not copied to it`);
+}
+
+// Whether songs came, went or changed name in the library since it was read
+async function changing(job, srcRoot, musicOnly, names) {
+  let same = 0, other = false;
+  await walk(job, local, srcRoot, async (full, name) => {
+    if (name.endsWith(PART) || !wanted(name, musicOnly)) return;
+    if (names.has(path.relative(srcRoot, full))) same++; else other = true;
+  });
+  return job.cancelled || other || same !== names.size;
 }
 
 function summarize(plan, on) {
@@ -443,7 +458,7 @@ async function settleBack(plan, state, me, on, two, source) {
     const r = await ask({
       type: 'question', buttons: ['Rename them', 'Not now', 'Cancel'], defaultId: 1, cancelId: 2, title: 'Q2 Sync',
       message: `Rename ${songs(plan.libMove.length)} in your library?`,
-      detail: `They have another name or folder on the ${on}.\n${listed(plan.libMove.map(m => ({ rel: `${m.file.rel} → ${m.toRel}` })))}`,
+      detail: `They have another name or folder on the ${on}.${cloud ? ' If another computer is renaming them in iCloud, choose Not now and wait until that ends.' : ''}\n${listed(plan.libMove.map(m => ({ rel: `${m.file.rel} → ${m.toRel}` })))}`,
     });
     if (r.response === 2) return false;
     if (r.response === 1) plan.libMove = [];
@@ -603,9 +618,10 @@ async function changeLibrary({ plan, job, drive, state, me, on, srcRoot, known, 
       if (!exact) { bring.push({ key: was.key, rel: path.relative(srcRoot, to), src: was.path, dst: to, size: was.size, mtimeMs: was.mtimeMs, mtime: was.mtime, instead: file }); continue; }
       await files.mkdir(path.dirname(to));
       await files.rename(file.src, to);
-      const { src } = state.files[file.key] || {};
+      const { src, au } = state.files[file.key] || {};
       noteGone(file);
       card.noteSeen(state, was.key, was, me, file.convert === 'aac' ? src || file.original : 0);
+      if (au) state.files[was.key].au = au;
       known[was.key] = twoway.entry(await fsp.stat(to), was);
       out.renamed++;
     } catch (e) { errors.push(`Couldn’t rename ${file.rel} in your library: ${e.message}`); }
@@ -690,6 +706,8 @@ async function run(opts, previewOnly) {
     if (!plan) return { cancelled: true };
     if (previewOnly) return { preview: true, summary: summarize(plan, on) };
     if (!await settle(plan, state, me, on, two, srcRoot)) return { cancelled: true };
+    // Another program renaming songs meanwhile: what was compared is no longer so
+    if (two && await changing(job, srcRoot, opts.musicOnly, plan.names)) return { error: job.cancelled ? 'Stopped.' : 'Your library is changing right now: another program may be renaming or copying songs. Nothing was changed. Sync again when that ends.' };
     // Car stereos play a drive's files in the order they were written, so write them in order
     plan.copy.sort((x, y) => inOrder.compare(x.rel, y.rel));
     const summary = summarize(plan, on);
@@ -716,7 +734,11 @@ async function run(opts, previewOnly) {
 
     if (!drive.phone) state.kind = drive.kind;
     state.computers[me] = { name, last: new Date().toISOString() };
-    for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me, f.src);
+    for (const f of plan.seen) {
+      card.noteSeen(state, f.key, f.card, me, f.src);
+      // Converted by an older Q2 Sync, which didn't note the FLAC's audio
+      if (f.from && !state.files[f.key].au) { const au = shortKey(await audioKey(f.from)); if (au) state.files[f.key].au = au; }
+    }
     if (!plan.copy.length && !plan.del.length && !plan.old.length && !plan.renamed.length && !plan.bring.length && !plan.libDel.length && !plan.libMove.length) {
       await saveAll();
       forgetAac(drive);
@@ -738,8 +760,8 @@ async function run(opts, previewOnly) {
         await files.rename(was.path, file.dst);
         try { await files.setTime(file.dst, file.mtime); } catch { }
         // Before noteRemoved: a converted song's record says what it was made from
-        const { src } = state.files[was.key] || {};
-        card.noteCopied(state, file.key, { size: was.size, mtimeMs: file.mtimeMs, src }, me);
+        const { src, au } = state.files[was.key] || {};
+        card.noteCopied(state, file.key, { size: was.size, mtimeMs: file.mtimeMs, src, au }, me);
         card.noteRemoved(state, was.key, was, me);
         moved.push(was); renamed++;
         if (two) { delete known[was.key]; known[file.key] = twoway.entry({ size: file.original || file.size, mtimeMs: file.mtimeMs }, await fsp.stat(file.dst)); }
@@ -775,7 +797,7 @@ async function run(opts, previewOnly) {
       onBytes: n => { done += n; tick(false); if (done >= total) send('status', { letter: job.letter, late: true, text: `Writing the last songs to the ${on}… don’t unplug it yet.` }); },
       onDone: async c => {
         if (c.old) await dropOld(c.old, c.key);
-        card.noteCopied(state, c.key, { size: c.size, mtimeMs: c.mtimeMs, src: c.original }, me);
+        card.noteCopied(state, c.key, { size: c.size, mtimeMs: c.mtimeMs, src: c.original, au: c.convert === 'aac' ? shortKey(await audioKey(c.src)) : null }, me);
         copied++;
         if (two) { if (c.old) delete known[c.old.key]; known[c.key] = twoway.entry({ size: c.original || c.size, mtimeMs: c.mtimeMs }, await fsp.stat(c.dst)); }
         if (c.replaces) {
