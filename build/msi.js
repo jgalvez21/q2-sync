@@ -42,7 +42,7 @@ const windows = `
 
 // What the old Setup leaves that this one's files don't replace. Whether it's still installed or only half gone doesn't matter.
 const oldSetup = `
-      <Component Id="OldSetup" Guid="7d0c3b52-6f0e-4c1b-9a53-2f1e8f6f7a10">
+      <Component Id="OldSetup" Guid="7D0C3B52-6F0E-4C1B-9A53-2F1E8F6F7A10">
         <RegistryValue Root="HKCU" Key="Software\\${productName}" Name="msi" Type="integer" Value="1" KeyPath="yes"/>
         <RemoveRegistryKey Root="HKCU" Key="Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${OLD}" Action="removeOnInstall"/>
         <RemoveRegistryKey Root="HKCU" Key="Software\\${OLD}" Action="removeOnInstall"/>
