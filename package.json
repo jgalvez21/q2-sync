@@ -77,7 +77,12 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Q2 Sync",
-      "artifactName": "Q2-Sync-${version}-Windows.msi"
+      "artifactName": "Q2-Sync-${version}-Windows.msi",
+      "runAfterFinish": false,
+      "additionalLightArgs": [
+        "-ext",
+        "WixUIExtension"
+      ]
     },
     "linux": {
       "extraResources": [
@@ -134,7 +139,8 @@
         "gvfs-backends",
         "gvfs-fuse"
       ]
-    }
+    },
+    "msiProjectCreated": "./build/msi.js"
   },
   "desktopName": "q2-sync.desktop",
   "homepage": "https://github.com/jgalvez21/q2-sync",
