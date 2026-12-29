@@ -11,7 +11,7 @@ const card = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'q2card-'));
 test('install puts the whole app at the root', async t => {
   const root = card(t);
   assert.equal((await core.status(root)).present, false);
-  assert.deepEqual(await core.install(root), { installed: true, version: '1.2' });
+  assert.deepEqual(await core.install(root), { installed: true, version: '1.3' });
   assert.deepEqual(fs.readdirSync(path.join(root, '.ytmusic')).sort(), ['LICENSES.txt', 'icon-40.png', 'icon.png', 'q2-ytmusic', 'q2app', 'qjs', 'run', 'serve.js']);
   assert.equal(fs.readFileSync(path.join(root, '.ytmusic/q2-ytmusic')).subarray(1, 4).toString(), 'ELF');
   const s = await core.status(root);
