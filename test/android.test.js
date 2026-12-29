@@ -89,7 +89,7 @@ test('a phone GNOME doesn’t open', { skip: process.platform !== 'linux' }, asy
   process.env.Q2SYNC_GVFS = away;
   const before = await android.signature();
   let [d] = await android.listDrives('');
-  assert.match(d.problem, /Opening the phone/);
+  if (!d.mounted) assert.match(d.problem, /Opening the phone/);      // on a quick machine it's open already
   for (let i = 0; i < 80 && !d.mounted; i++) { await new Promise(r => setTimeout(r, 250)); [d] = await android.listDrives(''); }
   assert.deepEqual([d.mounted, d.letter, d.app.id, d.free], [true, 'android:OnePlus_GM1911_1a2b', 'Internal shared storage', 50e9]);
   assert.notEqual(await android.signature(), before);
