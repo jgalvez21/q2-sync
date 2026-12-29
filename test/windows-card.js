@@ -13,7 +13,7 @@ const root = letter + '\\';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'q2sync-'));
 const T = Date.parse('2026-12-01T10:00:00Z') / 1000;
 const lib = c => path.join(work, c, 'lib');
-const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 1)); fs.utimesSync(p, t, t); };
+const put = (c, rel, size, t = T) => { const p = path.join(lib(c), rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, path.basename(rel))); fs.utimesSync(p, t, t); };
 const onCard = rel => { try { return fs.statSync(path.join(root, 'Music', rel)).size; } catch { return null; } };
 
 async function open(c) {

@@ -383,8 +383,8 @@ async function go(previewOnly) {
   const s = r.summary, results = { summary: s, errors: r.errors || [] };
 
   if (r.preview) {
-    end(!s.copyCount && !s.deleteCount ? `Your ${on} is already up to date.`
-      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details.' : ''}`,
+    end(!s.copyCount && !s.deleteCount && !s.renameCount && !s.twinCount ? `Your ${on} is already up to date.`
+      : `Preview: ${plural(s.copyCount, 'file')} to copy (${s.convertCount ? `about ${fmt(s.copyBytes)}, ${s.convertCount.toLocaleString()} converted to AAC` : fmt(s.copyBytes)}), ${s.renameCount ? `${plural(s.renameCount, 'file')} to rename, ` : ''}${s.twinCount ? `${plural(s.twinCount, 'song')} you have twice, ` : ''}${plural(s.deleteCount, 'file')} to remove. Nothing changed yet.${s.notes.length ? ' See Details.' : ''}`,
     { act: null, ...results });
     return;
   }
@@ -395,6 +395,7 @@ async function go(previewOnly) {
   } else {
     const parts = [];
     if (r.copied) parts.push(`copied ${plural(r.copied, 'file')}`);
+    if (r.renamed) parts.push(`renamed ${plural(r.renamed, 'file')}`);
     if (r.removed) parts.push(`removed ${plural(r.removed, 'file')}`);
     let msg = parts.length ? parts.join(', ') : 'nothing changed';
     msg = msg[0].toUpperCase() + msg.slice(1);

@@ -9,6 +9,7 @@ const { execFile } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
+const { findSame } = require('./same');
 const { kindOf } = require('./kind');
 const aac = require('./convert');
 const { copyAll, BATCH_BYTES } = require('./copy');
@@ -177,9 +178,9 @@ function wanted(name, musicOnly) {
 function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }
 
 // Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; old: the other form, FLAC or AAC, of songs already there; back:
-// removed from the card on another computer but still here; del: deleted from this library; foreign: on the card, but never in this library.
+// removed from the card on another computer but still here; renamed: on the card by another name; twins: second copies of a song (same.js); del: deleted from this library; foreign: on the card, but never in this library.
 async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly, mirror, usb, fsType, state, me }) {
-  const plan = { copy: [], old: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
+  const plan = { copy: [], old: [], renamed: [], twins: [], back: [], del: [], foreign: [], seen: [], skipped: [], notes: [], unread: 0, same: 0, taken: 0, libraryFiles: 0 };
   const onCard = new Map();
   const keyOf = full => card.cardKey(files.path.relative(cardRoot, full));
 
@@ -202,6 +203,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   }, null, () => plan.unread++);
   if (job.cancelled) return null;
   plan.libraryFiles = library.length;
+  const byKey = new Map(), leftOff = [];
   const m4as = new Set(library.filter(f => /\.m4a$/i.test(f.name)).map(f => keyFor(f.rel)));
 
   for (const { full, name, st, rel } of library) {
@@ -240,6 +242,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
     if (existing && files.noTimes) existing.mtimeMs = card.realTime(state, key, existing, st);
     const file = { key, rel, src: full, dst: existing ? existing.full : target, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime,
       freed: (existing ? existing.size : 0) + (old ? old.size : 0), ...(convert ? { convert, original: st.size } : {}), ...(old ? { old } : {}) };
+    byKey.set(key, file);
     let what = old && !existing ? 'copy' : card.decide(lib, existing, state, key, me, files.inApp);
     if (what === 'same' && aac.isList(name) && !!convert !== !!(state.files[key] || {}).src) what = 'copy';
     if (convert === 'aac' && (what === 'copy' || what === 'ask')) file.size = await aac.estimate(full, st.size);
@@ -248,17 +251,39 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
       case 'taken': plan.taken++; plan.same++; card.noteTaken(state, key, me); break;
-      case 'left-off': plan.notes.push(`${rel} — left off the ${on}, as you chose`); break;
+      case 'left-off': leftOff.push(file); break;
       case 'keep-newer': plan.seen.push({ key, card: existing }); plan.notes.push(`${rel} — the ${on} has a newer one from another computer: kept`); break;
     }
   }
   if (job.cancelled) return null;
 
+  // A second copy stays off only while the song it's a copy of is in the library
+  for (const f of leftOff) {
+    const twin = card.twinOf(state, f.key);
+    if (twin && !keep.has(twin)) plan.copy.push(f);
+    else plan.notes.push(`${f.rel} — left off the ${on}, as you chose`);
+  }
+  // Songs about to be copied that the card has by another name. Only on cards and drives: reading songs back from a phone
+  // takes long. Not when some of the library can't be read: an old name may be in that part.
+  const downloads = files === local && path.relative(cardRoot, dstRoot) === '' ? path.join(dstRoot, 'YouTube Music') + path.sep : null;
+  if (files === local && !plan.unread) {
+    const isNew = f => !onCard.has(f.key) && !f.old;
+    const fresh = plan.copy.filter(isNew), fixed = plan.copy.filter(f => !isNew(f));
+    if (fresh.length) {
+      send('status', { letter: job.letter, late: true, text: 'Looking for renamed songs…' });
+      const gone = [...onCard].filter(([key, f]) => !keep.has(key) && wanted(f.name, true) && !(downloads && f.full.startsWith(downloads)))
+        .map(([key, f]) => ({ key, path: f.full, rel: path.relative(dstRoot, f.full), size: f.size, mtimeMs: f.mtimeMs }));
+      const there = [...byKey].filter(([key]) => onCard.has(key)).map(([, f]) => f);
+      const found = await findSame({ fresh, gone, there, files: state.files, job });
+      if (job.cancelled) return null;
+      plan.copy = [...fixed, ...found.copy]; plan.renamed = found.renamed; plan.twins = found.twins;
+    }
+  }
+
   // Files that can't be read now (iCloud or a network folder that's offline) aren't deleted ones.
   if (mirror && (plan.unread || !plan.libraryFiles)) {
     plan.skipped.push(`Nothing was removed from the ${on}: part of your library couldn’t be read, or it’s empty`);
   } else if (mirror) {
-    const downloads = files === local && path.relative(cardRoot, dstRoot) === '' ? path.join(dstRoot, 'YouTube Music') + path.sep : null;
     for (const [key, f] of onCard) {
       if (keep.has(key)) continue;
       if (downloads && f.full.startsWith(downloads)) continue;   // songs downloaded on the Q2
@@ -280,10 +305,13 @@ function summarize(plan, on) {
     convertCount: plan.copy.filter(c => c.convert === 'aac').length,
     copyCount: plan.copy.length, copyBytes: sum(plan.copy, 'size'),
     deleteCount: realDel.length,
+    renameCount: plan.renamed.length, twinCount: plan.twins.length,
     skipped: plan.skipped,
     notes: [
       ...(plan.taken ? [`${songs(plan.taken)} copied before and no longer in the app’s files: it imported or deleted them, so they aren’t copied again (Conflict answers → Reset copies them)`] : []),
       ...plan.notes,
+      ...plan.renamed.map(r => `${r.file.rel} — the ${on} has it as ${r.was.rel}`),
+      ...plan.twins.map(t => `${t.file.rel} — the same song as ${t.like.rel}`),
       ...plan.back.map(f => `${f.rel} — removed from the ${on} on another computer, still in this library`),
       ...plan.foreign.map(f => `${f.rel} — on the ${on}, but not from this library`),
     ].slice(0, 500),
@@ -298,6 +326,35 @@ const listed = list => list.slice(0, 3).map(f => f.rel).join('\n') + (list.lengt
 
 // Asks what the record can't settle, and turns the answers into copies and removals. False: cancelled.
 async function settle(plan, state, me, on) {
+  if (plan.renamed.length) {
+    const r = await ask({
+      type: 'question', buttons: ['Rename them', 'Copy them again', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `Rename ${songs(plan.renamed.length)} on the ${on}?`,
+      detail: `The ${on} already has them by another name. Copying them again would leave them there twice.\n${listed(plan.renamed.map(x => ({ rel: `${x.was.rel} → ${x.file.rel}` })))}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) { plan.copy.push(...plan.renamed.map(x => x.file)); plan.renamed = []; } else {
+      const was = new Set(plan.renamed.map(x => x.was.key));
+      plan.del = plan.del.filter(d => !was.has(d.key));
+      plan.foreign = plan.foreign.filter(d => !was.has(d.key));
+      // With other tags it's copied, and the old one goes once the new one is there
+      for (const x of plan.renamed) if (!x.exact) plan.copy.push({ ...x.file, replaces: x.was, freed: x.file.freed + x.was.size });
+      plan.renamed = plan.renamed.filter(x => x.exact);
+    }
+  }
+
+  if (plan.twins.length) {
+    const r = await ask({
+      type: 'question', buttons: ['Leave them out', 'Copy them too', 'Cancel'], defaultId: 0, cancelId: 2, title: 'Q2 Sync',
+      message: `Leave out ${songs(plan.twins.length)} you have twice?`,
+      detail: `Your library has the same song by two names, and one is enough on the ${on}. Your library doesn’t change.\n${listed(plan.twins.map(t => ({ rel: `${t.file.rel} = ${t.like.rel}` })))}`,
+    });
+    if (r.response === 2) return false;
+    if (r.response === 1) plan.copy.push(...plan.twins.map(t => t.file));
+    else for (const t of plan.twins) card.noteTwin(state, t.file.key, { size: t.file.original || t.file.size, mtimeMs: t.file.mtimeMs }, t.like.key, me);
+    plan.twins = [];
+  }
+
   if (plan.back.length) {
     const who = card.names(state, plan.back.map(f => state.removed[f.key].by), me).join(' and ') || 'another computer';
     const r = await ask({
@@ -428,7 +485,7 @@ async function run(opts, previewOnly) {
     if (!drive.phone) state.kind = drive.kind;
     state.computers[me] = { name, last: new Date().toISOString() };
     for (const f of plan.seen) card.noteSeen(state, f.key, f.card, me, f.src);
-    if (!plan.copy.length && !plan.del.length && !plan.old.length) {
+    if (!plan.copy.length && !plan.del.length && !plan.old.length && !plan.renamed.length) {
       await card.save(drive.root, state, files);
       forgetAac(drive);
       return { done: true, upToDate: true, summary };
@@ -440,6 +497,21 @@ async function run(opts, previewOnly) {
     const dropOld = async (old, key) => {
       try { await files.remove(old.path); card.noteRenamed(state, old.key, key); } catch (e) { errors.push(`Couldn’t remove the old copy of ${old.rel}: ${e.message}`); }
     };
+    let renamed = 0;
+    const moved = [];
+    for (const { file, was } of plan.renamed) {
+      if (job.cancelled || files.lost) break;
+      try {
+        await files.mkdir(files.path.dirname(file.dst));
+        await files.rename(was.path, file.dst);
+        try { await files.setTime(file.dst, file.mtime); } catch { }
+        // Before noteRemoved: a converted song's record says what it was made from
+        const { src } = state.files[was.key] || {};
+        card.noteCopied(state, file.key, { size: was.size, mtimeMs: file.mtimeMs, src }, me);
+        card.noteRemoved(state, was.key, was, me);
+        moved.push(was); renamed++;
+      } catch (e) { errors.push(`Couldn’t rename ${was.rel}: ${e.message}`); }
+    }
     for (const old of plan.old) { if (job.cancelled || files.lost) break; await dropOld(old, old.to); }
     for (const d of plan.del) {
       if (job.cancelled || files.lost) break;
@@ -470,6 +542,10 @@ async function run(opts, previewOnly) {
         if (c.old) await dropOld(c.old, c.key);
         card.noteCopied(state, c.key, { size: c.size, mtimeMs: c.mtimeMs, src: c.original }, me);
         copied++;
+        if (c.replaces) {
+          try { await files.remove(c.replaces.path); card.noteRemoved(state, c.replaces.key, c.replaces, me); moved.push(c.replaces); }
+          catch (e) { errors.push(`Couldn’t remove ${c.replaces.rel}: ${e.message}`); }
+        }
         // Now and then, so a card pulled out midway still has a record of most of it
         if (Date.now() - saved > 30000) { saved = Date.now(); await card.save(drive.root, state, files); }
       },
@@ -480,11 +556,11 @@ async function run(opts, previewOnly) {
       const speed = `${fmt(done / (time.totalMs / 1000))}/s on average`;
       summary.notes.unshift(time.convertMs > time.totalMs / 2 ? `${speed}, mostly waiting for songs to be converted` : time.waitMs > time.totalMs / 2 ? `${speed}, mostly waiting for the ${on} to write` : `${speed}, mostly waiting to read your library`);
     }
-    if (opts.mirror && !files.lost) await removeEmptyDirs(job, files, dstRoot, plan.del.filter(d => !d.leftover), drive.phone || usb);
+    if ((opts.mirror || moved.length) && !files.lost) await removeEmptyDirs(job, files, dstRoot, [...plan.del.filter(d => !d.leftover), ...moved], drive.phone || usb || !opts.mirror);
     try { if (!files.lost) { await card.save(drive.root, state, files); forgetAac(drive); } } catch (e) { errors.push(`Couldn’t write the sync record: ${e.message}`); }
     if (files.sync) { try { await files.sync(drive.root); } catch (e) { errors.push(`Couldn’t finish writing the ${on}: ${e.message}`); } }
     send('progress', { letter: job.letter, index: plan.copy.length, count: plan.copy.length, file: '', done: total, total, speed: 0, eta: 0 });
-    return { done: true, app: files.inApp ? drive.app.name : null, copied, removed, errors, stopped: job.cancelled || files.lost, summary };
+    return { done: true, app: files.inApp ? drive.app.name : null, copied, removed, renamed, errors, stopped: job.cancelled || files.lost, summary };
   } catch (e) {
     return { error: e.message };
   } finally {

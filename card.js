@@ -75,6 +75,7 @@ function decide(lib, card, state, key, me, inApp = false) {
     if (inApp && had && sizeOf(had) === lib.size && (sameTime(had.mtime, lib.mtimeMs) || lib.mtimeMs < had.mtime)) return 'taken';
     const gone = state.removed[key];
     if (!gone || gone.by === me) return 'copy';
+    if (gone.dup) return gone.off && gone.off[me] && lib.size === gone.size && near(lib.mtimeMs, gone.mtime) ? 'left-off' : 'copy';
     if (lib.size !== gone.size && lib.mtimeMs > gone.mtime + 2000) return 'copy';       // changed here since
     return gone.off && gone.off[me] ? 'left-off' : 'ask';
   }
@@ -148,6 +149,14 @@ function noteRenamed(state, from, to) {
 }
 function noteLeftOff(state, key, me) { const g = state.removed[key]; if (g) g.off = { ...g.off, [me]: 1 }; }
 
+// A second copy, in this library, of the song whose key is dup: it stays off the card while that one is in the library.
+// Nobody removed it, so by is null and the other computers aren't asked about it.
+function noteTwin(state, key, lib, dup, me) {
+  const old = state.removed[key];
+  state.removed[key] = { size: lib.size, mtime: Math.round(lib.mtimeMs), by: null, dup, off: { ...(old && old.dup && old.off), [me]: 1 } };
+}
+const twinOf = (state, key) => (state.removed[key] || {}).dup;
+
 function noteTaken(state, key, me) { const rec = state.files[key]; rec.taken = 1; rec.in = { ...rec.in, [me]: 1 }; }
 
 // Forgets this computer's "keep it" and "leave it off" answers, and the songs an app took.
@@ -164,4 +173,4 @@ function names(state, ids, me) {
   return [...new Set(ids)].filter(id => id && id !== me).map(id => (state.computers[id] && state.computers[id].name) || 'another computer');
 }
 
-module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteRenamed, noteLeftOff, noteTaken, realTime, forgetAnswers, names };
+module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteRenamed, noteLeftOff, noteTwin, twinOf, noteTaken, realTime, forgetAnswers, names };

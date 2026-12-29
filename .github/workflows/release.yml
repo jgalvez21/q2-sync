@@ -101,6 +101,9 @@ jobs:
         shell: bash
         run: for d in Q wpd iphone; do node test/aac-app.js "dist/win-unpacked/Q2 Sync.exe" shots ${d/Q/Q:}; done
         timeout-minutes: 12
+      - name: Test the app with renamed songs
+        run: node test/rename-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
+        timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -156,6 +159,9 @@ jobs:
         run: |
           sudo mkdir -p /mnt/q2usb && sudo chown "$USER" /mnt/q2usb
           for d in android wpd mtp iphone /mnt/q2usb; do xvfb-run -a node test/aac-app.js dist/linux-unpacked/q2-sync shots $d; done
+      - name: Test the app with renamed songs
+        timeout-minutes: 5
+        run: xvfb-run -a node test/rename-app.js dist/linux-unpacked/q2-sync shots /mnt/q2usb
       - name: Test the app putting the Q2's firmware on a card
         timeout-minutes: 5
         run: |

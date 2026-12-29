@@ -114,3 +114,12 @@ test('an app that takes its songs away: not copied again, unless they change or 
   assert.equal(c.forgetAnswers(s, 'lin'), 1);
   assert.equal(c.decide(f(100), null, s, 'k', 'win', true), 'copy');
 });
+test('a second copy left off stays off here, until it changes or it’s reset', () => {
+  const s = fresh(); c.noteTwin(s, 'k', f(100), 'other', 'win');
+  assert.equal(c.decide(f(100), null, s, 'k', 'win'), 'left-off');
+  assert.equal(c.decide(f(100, T + H), null, s, 'k', 'win'), 'copy');
+  assert.equal(c.decide(f(100), null, s, 'k', 'lin'), 'copy', 'nobody removed it: the other computer looks for itself');
+  assert.equal(c.twinOf(s, 'k'), 'other');
+  assert.equal(c.forgetAnswers(s, 'win'), 1);
+  assert.equal(c.decide(f(100), null, s, 'k', 'win'), 'copy');
+});

@@ -11,6 +11,7 @@ USB drive, to a music app on an **iPhone** or to an **Android** phone.
   macOS 27 style dark glass window that uses your GNOME font and window-button side
 - Detects the SD card (card reader or Q2 in USB storage mode) and shows free space
 - Copies only new or changed files: songs, covers, lyrics (`.lrc`), cue sheets and playlists
+- Knows a **renamed song**: asks, and renames it on the card instead of copying it again (see below)
 - **Preview** shows exactly what will be copied or removed before anything changes
 - Optional **mirror** mode removes songs you deleted from your library (always asks first)
 - One card, several computers: sync it from Windows and Ubuntu without one undoing the other (see below)
@@ -41,6 +42,20 @@ names of your computers), so a computer with an older library doesn't undo anoth
 Answers are remembered on the card, per computer; **Options → Conflict answers → Reset** asks again.
 An empty or partly unreadable library (iCloud offline) never removes anything. Q2 Sync 1.1 doesn't
 know the record: use 1.2 or later on every computer.
+
+## Renamed songs
+
+Songs are known by their name, so before copying a new one Q2 Sync looks for the same song on the card or USB drive
+under a name your library no longer has, and asks:
+
+- **Rename them:** the song takes its new name there, without being copied. If its tags changed too (FLAC only), the
+  new file is copied and the old one is removed once it's there. **Copy them again** leaves both.
+- If your library itself has a song twice (`Song.flac` and `Song(1).flac`), it asks before copying the second one.
+  **Leave them out** is remembered while the first one stays in your library; **Reset** forgets it.
+
+Two files are the same song when they have the same size and the same bytes at the start, middle and end, or when
+they're FLACs of the same size with the same audio. The same recording as MP3 and FLAC counts as two. Copies that were
+already there twice stay. Not on phones: reading their songs back takes long.
 
 ## FLAC to AAC
 

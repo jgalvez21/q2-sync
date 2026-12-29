@@ -1,7 +1,8 @@
-**New in 1.7.0**
+**New in 1.8.0**
 
-- **Q2 Store:** the Q2's apps, games and themes, installed from your computer straight onto the card. Look around, search, install several in a row, update them all or remove them. In the sidebar on Ubuntu, in the tabs at the top on Windows.
-- It's the list of Q2 Pod's own App Store, with YouTube Music added. The Q2 sees these apps as if its App Store had installed them, and can update or remove them too.
-- Every download is checked against the size and SHA-256 that GitHub recorded and read back from the card before it replaces anything. An update keeps your sign-ins and settings, and if it fails the app goes back as it was.
+- **Renamed songs aren't copied twice.** When a song has a new name in your library, Q2 Sync finds it on the card or USB drive under the old one and asks: rename it there, without copying it, or copy it again.
+- **Songs your library has twice**, such as `Song.flac` and `Song(1).flac`: it asks before copying the second one, and remembers the answer.
+- It works on cards and USB drives, not on phones. Copies that were already there twice stay: delete the extra one from your library with "Remove songs I deleted" on.
+- **Windows:** the installer is now an .msi inside a ZIP. If you have 1.7.0 or older, remove it first in Settings → Apps: your settings stay.
 
-**What has been tried:** installing, updating and removing on pretend cards on Ubuntu and Windows, and with real apps from the store in a folder. Not yet tried on a real Q2.
+**What has been tried:** renaming, moving to another folder, other tags and songs there twice, with the app itself on pretend drives. Not yet tried on a real USB drive or card.

@@ -92,10 +92,10 @@ const libraryOf = c => fs.readdirSync(lib(c), { recursive: true }).sort().map(f 
   }
 
   const songs = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => `Björk/${n}`);
-  const long = makeFlac({ seconds: 20, cover: true });
+  const long = title => makeFlac({ seconds: 20, cover: true, title });      // each its own song: the same one twice would be asked about
   for (const c of ['one', 'two']) {
-    for (const s of songs) put(c, `${s}.flac`, long);
-    for (const n of ['edit', 'del']) put(c, `${n}.flac`, makeFlac({ seconds: 2 }));
+    for (const s of songs) put(c, `${s}.flac`, long(s));
+    for (const n of ['edit', 'del']) put(c, `${n}.flac`, makeFlac({ seconds: 2, title: n }));
     put(c, 'two.flac', makeFlac({ seconds: 1 })); put(c, 'two.m4a', Buffer.alloc(900, 1)); put(c, 'x.mp3', Buffer.alloc(800, 1));
     put(c, 'list.m3u8', 'Björk/a.flac\nx.mp3\n');
   }
@@ -134,7 +134,7 @@ const libraryOf = c => fs.readdirSync(lib(c), { recursive: true }).sort().map(f 
   assert.deepEqual(there(), back.map(f => (f === 'edit.flac' ? 'edit.m4a' : f)).sort());
   await sync('two', { shows: false, answers: ['Replace them'] });
   assert.deepEqual(there(), back);
-  assert.deepEqual(fs.readFileSync(path.join(root, 'Music', songs[0] + '.flac')), long);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'Music', songs[0] + '.flac')), long(songs[0]));
   assert.equal(record().v, 1);
   for (const c of ['one', 'two']) assert.equal((await sync(c, { shows: false })).title, 'Up to date');
 
