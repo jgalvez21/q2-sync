@@ -1,6 +1,14 @@
-**New in 1.10.1**
+**New in 1.10.2**
 
-- **YouTube Music 1.3.3 for the Q2 comes with it.** Press Update app in the YouTube Music panel, then turn the Q2 off and on.
+- **YouTube Music 1.5.3 for the Q2 comes with it.** Press Update app in the YouTube Music panel, then turn the Q2 off and on.
+  - Songs show their cover at the left in the lists.
+  - The next songs are made ready ahead, so skipping quickly in a long shuffle starts them sooner, and moving within a song waits less.
+  - Settings has Stop YouTube Music, which ends the app and frees its memory.
+  - It uses less memory, and `.ytmusic/log.txt` says where the sound stops. **Not fixed:** with Bluetooth headphones the sound can still go silent after moving within an online song or skipping.
+
+**From 1.10.1, which wasn't published**
+
+- **YouTube Music 1.3.3 for the Q2.**
   - It asks YouTube for the visitor id it wants, for "Sign in to confirm you're not a bot", which stopped Premium audio.
   - While a song plays, 256k, 128k or Opus next to the Wi-Fi sign says what YouTube really sent. Now Playing's ⋯ has the details.
 
