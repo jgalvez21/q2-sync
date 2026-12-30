@@ -1,3 +1,7 @@
+**Not tried on a real Q2:** Q2 Sync 1.10.2 and YouTube Music 1.6.0 were tested on computers only, with pretend cards, drives and phones, made-up libraries and a simulated YouTube. Not tried with a library in iCloud, nor the new library lists with a real account.
+
+**Known problem, not fixed:** with Bluetooth headphones, YouTube Music on the Q2 can go silent after moving within an online song or skipping, and stay silent in the songs after it.
+
 **New in 1.10.2**
 
 - **YouTube Music 1.6.0 for the Q2 comes with it.** Press Update app in the YouTube Music panel, then turn the Q2 off and on.
@@ -5,7 +9,7 @@
   - Songs show their cover at the left in the lists.
   - The next songs are made ready ahead, so skipping quickly in a long shuffle starts them sooner, and moving within a song waits less.
   - Settings has Stop YouTube Music, which ends the app and frees its memory.
-  - It uses less memory, and `.ytmusic/log.txt` says where the sound stops. **Not fixed:** with Bluetooth headphones the sound can still go silent after moving within an online song or skipping.
+  - It uses less memory, and `.ytmusic/log.txt` says where the sound stops.
 
 **From 1.10.1, which wasn't published**
 
@@ -49,5 +53,3 @@
 
 - **Renamed songs aren't copied twice.** Q2 Sync finds them on the card or USB drive under the old name and asks. It also asks before copying a song your library has twice.
 - **Windows:** the installer is now an .msi inside a ZIP.
-
-**What has been tried:** everything above, with the app itself on pretend drives and made-up libraries. Not yet tried on a real USB drive or card, nor with a library in iCloud.
