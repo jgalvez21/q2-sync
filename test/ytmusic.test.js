@@ -11,7 +11,7 @@ const card = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'q2card-'));
 test('install puts the whole app at the root', async t => {
   const root = card(t);
   assert.equal((await core.status(root)).present, false);
-  assert.deepEqual(await core.install(root), { installed: true, version: '1.5.3', copies: 0 });
+  assert.deepEqual(await core.install(root), { installed: true, version: '1.6.0', copies: 0 });
   assert.deepEqual(fs.readdirSync(path.join(root, '.ytmusic')).sort(), ['LICENSES.txt', 'bar-128.png', 'bar-256.png', 'bar-opus.png', 'icon-40.png', 'icon.png', 'q2-ytmusic', 'q2app', 'qjs', 'run', 'serve.js']);
   assert.equal(fs.readFileSync(path.join(root, '.ytmusic/q2-ytmusic')).subarray(1, 4).toString(), 'ELF');
   const s = await core.status(root);
@@ -43,7 +43,7 @@ test('updating the one the Q2 opens takes away the copy unzipped in a folder, an
   const s = await core.status(root);
   assert.equal(s.present, true); assert.equal(s.version, null);
   assert.equal((await core.install(root)).copies, 2);
-  assert.equal((await core.status(root)).version, '1.5.3');
+  assert.equal((await core.status(root)).version, '1.6.0');
   assert.equal(fs.existsSync(path.dirname(stray)), false);
   assert.deepEqual(fs.readdirSync(kept), ['auth.json']);
   assert.equal(fs.readFileSync(path.join(root, '.ytmusic/auth.json'), 'utf8'), 'in');

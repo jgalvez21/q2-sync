@@ -1,6 +1,7 @@
 **New in 1.10.2**
 
-- **YouTube Music 1.5.3 for the Q2 comes with it.** Press Update app in the YouTube Music panel, then turn the Q2 off and on.
+- **YouTube Music 1.6.0 for the Q2 comes with it.** Press Update app in the YouTube Music panel, then turn the Q2 off and on.
+  - The menu has your library's Albums, Artists, Subscriptions and Podcasts too, below Songs, Liked Songs and Playlists.
   - Songs show their cover at the left in the lists.
   - The next songs are made ready ahead, so skipping quickly in a long shuffle starts them sooner, and moving within a song waits less.
   - Settings has Stop YouTube Music, which ends the app and frees its memory.
