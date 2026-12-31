@@ -36,6 +36,12 @@ test('reads the list of themes, newer levels too', () => {
     ['t:core', '1', 'Core', 'Q2 Pod 2.1.3 or later'], ['t:later', '1', 'Later', 'the newest Q2 Pod'], ['t:much', '1', 'Much later', 'the newest Q2 Pod']]);
 });
 
+test('new apps get their text from Q2 Pod’s own page', () => {
+  const page = `<tr valign="top">\n    <td width="200"><b><a href="https://github.com/a/q2-new">New</a></b></td>\n    <td>Plays <b>this &amp; that</b>. In <b>Library → Apps</b>.</td>\n    <td></td>\n</tr>`;
+  assert.deepEqual(store.parseTexts(page), { 'a/q2-new': { short: 'Plays this & that', desc: 'Plays this & that. In Library → Apps.' } });
+  assert.deepEqual(store.parseTexts('404'), {});
+});
+
 test('knows the looks in a theme’s one download', () => {
   const names = raw => store.parseLooks(raw).map(l => [l.id, l.name]);
   assert.deepEqual(names('name Paper\nend\n'), []);

@@ -1018,7 +1018,7 @@ async function storeCatalogue(force) {
   const texts = require('./store-text.json');
   let c;
   try { c = await storeItems(force); } catch (e) { c = { items: [YTM], sheet: null, offline: e.message }; }
-  return { ...c, items: c.items.map(({ key, id, kind, name, owner, repo, icon, version, needs, dropped }) => ({ ...(kind === 'theme' ? {} : texts[id]), key, id, kind, name, owner, repo, icon, version, needs, dropped })) };
+  return { ...c, items: c.items.map(({ key, id, kind, name, owner, repo, icon, version, needs, dropped, short, desc }) => ({ short, desc, ...(kind === 'theme' ? {} : texts[id]), key, id, kind, name, owner, repo, icon, version, needs, dropped })) };
 }
 
 // What's on the card: {key: {version, row, root, update}}. With check, GitHub is asked for what's new.

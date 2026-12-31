@@ -6,6 +6,7 @@
 
 - **Q2 Store shows every theme.** Ten were left out: Core, Cupertino, Cupertino Compact, Prism, Neo, Dial, CD Noir, Vinyl Strobe, Monodeck and Liquid Disc. They need Q2 Pod 2.1.3 or later on the Q2, and the store says so.
 - **New themes and apps appear by themselves**, without a new Q2 Sync and without closing it.
+- Apps and games without a description, such as SomaFM, YouTube and Audiobookshelf, now have the one from Q2 Pod's page, and so will new ones.
 - A theme's page shows all the looks in its download, such as Core's colours or Unix's eleven.
 
 **From 1.10.2**

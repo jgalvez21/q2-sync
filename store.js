@@ -95,6 +95,18 @@ function parseThemes(list) {
   return items;
 }
 
+// Q2 Pod's own page about its apps, as {'owner/repo': {short, desc}}: what new ones do, until store-text.json
+// has them. short is the start, for the lists.
+function parseTexts(page) {
+  const texts = {};
+  const plain = s => s.replace(/<[^>]*>/g, '').replace(/&(lt|gt|quot|#39|nbsp|amp);/g, (_, e) => ({ lt: '<', gt: '>', quot: '"', '#39': '’', nbsp: ' ', amp: '&' }[e])).replace(/\s+/g, ' ').trim();
+  for (const m of page.matchAll(/<td[^>]*><b><a href="https:\/\/github\.com\/([\w-]+\/[\w.-]+)">[^<]*<\/a><\/b><\/td>\s*<td[^>]*>(.*?)<\/td>/gs)) {
+    const desc = plain(m[2]).slice(0, 600);
+    if (desc && !Object.hasOwn(texts, m[1])) texts[m[1]] = { short: desc.split(/(?<=[.!?:]) /)[0].replace(/[.:]$/, ''), desc };
+  }
+  return texts;
+}
+
 // What there is to install: {items, sheet, offline}. item.icon is its square in sheet, a picture of 40 px
 // squares, 8 across (0: the one for apps without their own). Kept in cacheDir for when there's no internet:
 // then offline says why.
@@ -118,7 +130,11 @@ async function catalogue({ cacheDir, fetchImpl, force, now = Date.now() }) {
   ]);
   const items = [...parseSources(sources), ...parseThemes(themes)];
   if (!items.length) throw new Error(offline || 'the store’s list is empty');
-  const icons = await loadIcons(at, fetchImpl);
+  const [icons, page] = await Promise.all([loadIcons(at, fetchImpl),
+    // Only texts: without them the store works the same
+    get(RAW + 'q2-pod/main/docs/app-catalogue.md', { fetchImpl }).then(async d => { await fsp.writeFile(at('texts.md'), d); return String(d); }).catch(() => text(at('texts.md')))]);
+  const texts = parseTexts(page);
+  for (const i of items) if (i.kind !== 'theme' && Object.hasOwn(texts, i.repo)) Object.assign(i, texts[i.repo]);
   for (const i of items) i.icon = i.kind === 'theme' ? 0 : icons.repos.indexOf(i.repo) + 1;
   const c = { items, sheet: icons.sheet, ...(offline ? { offline } : {}) };
   if (!offline) cached = { at: now, catalogue: c };
@@ -444,4 +460,4 @@ async function remove(root, item, items) {
   await records();
 }
 
-module.exports = { parseSources, parseThemes, parseLooks, catalogue, screenshot, looks, installed, updates, release, install, remove, entries, forget: () => { cached = null; tags.clear(); } };
+module.exports = { parseSources, parseThemes, parseTexts, parseLooks, catalogue, screenshot, looks, installed, updates, release, install, remove, entries, forget: () => { cached = null; tags.clear(); } };
