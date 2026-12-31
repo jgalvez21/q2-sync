@@ -117,6 +117,18 @@ const song = (n, size = 5000) => Buffer.alloc(size, n);
   assert.equal(fs.statSync(file).mtimeMs, was);
   if (!WIN) assert.equal(inode('same.mp3'), ino, 'not copied');
   assert.equal((await sync('three')).title, 'Up to date');
+
+  // The drive has a song by its name with "(1)"; the library has it without too, and gave both other tags
+  const tagged = (n, extra) => { const b = makeFlac({ seconds: 1 }); b.fill(n, 26, 42); return Buffer.concat([b, Buffer.alloc(extra)]); };
+  put('three', 'G(1).flac', tagged(21, 0)); put('three', 'H(1).flac', tagged(22, 0));
+  await sync('three', { answers: [] });
+  put('three', 'G(1).flac', tagged(21, 70), T + 900000); put('three', 'G.flac', tagged(21, 0), T + 900000);
+  put('three', 'H.flac', tagged(23, 0), T + 900000);      // another song with nearly the same name
+  await sync('three', { answers: ['Leave them out'] });
+  assert.deepEqual(there().filter(f => /^[GH]/.test(f)), ['G(1).flac', 'H(1).flac', 'H.flac']);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'Music', 'G(1).flac')), tagged(21, 70), 'with its new tags');
+  assert.equal((await sync('three')).title, 'Up to date');
+  assert.ok(['G(1).flac', 'G.flac', 'H(1).flac', 'H.flac'].every(f => fs.existsSync(path.join(lib('three'), f))), 'the library stays');
   console.log('OK', device);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

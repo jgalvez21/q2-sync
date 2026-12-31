@@ -162,6 +162,20 @@ async function findSame({ fresh, gone, there, files, job = {}, onRead = () => { 
       out.copy.splice(out.copy.indexOf(c), 1);
     }
   }
+
+  // Twice in the library with tags that take more or less room, as "X" and "X(1)": only those that their names suggest
+  // are read, and the audio decides
+  const stem = f => f.rel.slice(0, -ext(f.rel).length || undefined).replace(/( ?\(\d+\)| \d+)$/, '').toLowerCase() + ext(f.rel);
+  const kept = new Map(), keep = f => { const k = stem(f); if (!kept.has(k)) kept.set(k, []); kept.get(k).push(f); };
+  for (const f of [...there, ...out.renamed.map(r => r.file)]) keep(f);
+  for (const file of [...out.copy]) {
+    if (job.cancelled) break;
+    let like = null;
+    if (AUDIO.has(ext(file.src))) for (const f of kept.get(stem(file)) || []) if (await sameAudio(file.src, f.src)) { like = f; break; }
+    if (!like) { keep(file); continue; }
+    out.twins.push({ file, like });
+    out.copy.splice(out.copy.indexOf(file), 1);
+  }
   return out;
 }
 

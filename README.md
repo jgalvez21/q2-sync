@@ -71,7 +71,7 @@ under a name your library no longer has, and asks:
 
 - **Rename them:** the song takes its new name there, without being copied. If its tags changed too (FLAC only), the
   new file is copied and the old one is removed once it's there. **Copy them again** leaves both.
-- If your library itself has a song twice (`Song.flac` and `Song(1).flac`), it asks before copying the second one.
+- If your library itself has a song twice (`Song.flac` and `Song(1).flac`), it asks before copying the second one. It knows it by its audio, also when the two have other tags.
   **Leave them out** is remembered while the first one stays in your library; **Reset** forgets it.
 
 Two files are the same song when they have the same size and the same bytes at the start, middle and end, or when

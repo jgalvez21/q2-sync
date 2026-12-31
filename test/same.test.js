@@ -93,3 +93,16 @@ test('the audio tells a song, whatever its tags and their size', async t => {
   const r = await find({ fresh: [song(now, 'new.mp3'), song(other, 'other.mp3')], gone: [gone(old, 'old.mp3')] });
   assert.deepEqual([r.renamed.map(x => [x.file.rel, x.was.rel, x.exact]), r.copy.map(c => c.rel)], [[['new.mp3', 'old.mp3', false]], ['other.mp3']]);
 });
+
+test('a song that is twice with other tags, by its name with and without a number', async t => {
+  const put = folder(t), flac = (sum, extra) => { const b = makeFlac({ seconds: 1 }); b.fill(sum, 26, 42); return Buffer.concat([b, Buffer.alloc(extra)]); };
+  const one = song(put('x1.flac', flac(7, 50)), 'X(1).flac'), plain = song(put('x.flac', flac(7, 0)), 'X.flac');
+  assert.deepEqual(await find({ fresh: [plain], there: [one] }), { copy: [], renamed: [], twins: [{ file: plain, like: one }] }, 'the device has the numbered one');
+  assert.deepEqual(await find({ fresh: [one], there: [plain] }), { copy: [], renamed: [], twins: [{ file: one, like: plain }] });
+  assert.deepEqual(await find({ fresh: [one, plain] }), { copy: [plain], renamed: [], twins: [{ file: one, like: plain }] }, 'both new');
+  const two = song(put('x2.flac', flac(7, 90)), 'X 2.flac');
+  assert.deepEqual((await find({ fresh: [two], there: [plain] })).twins, [{ file: two, like: plain }]);
+  // Never by the name alone, nor in another folder, nor when it can't be told
+  const other = song(put('o.flac', flac(8, 10)), 'X(1).flac'), away = song(put('a.flac', flac(7, 50)), 'Live/X(1).flac'), unsaid = song(put('u.flac', flac(0, 5)), 'X(1).flac');
+  for (const f of [other, away, unsaid]) assert.deepEqual(await find({ fresh: [f], there: [plain] }), { copy: [f], renamed: [], twins: [] });
+});
