@@ -1018,7 +1018,7 @@ async function storeCatalogue(force) {
   const texts = require('./store-text.json');
   let c;
   try { c = await storeItems(force); } catch (e) { c = { items: [YTM], sheet: null, offline: e.message }; }
-  return { ...c, items: c.items.map(({ key, id, kind, name, owner, repo, icon, version, dropped }) => ({ ...(kind === 'theme' ? {} : texts[id]), key, id, kind, name, owner, repo, icon, version, dropped })) };
+  return { ...c, items: c.items.map(({ key, id, kind, name, owner, repo, icon, version, needs, dropped }) => ({ ...(kind === 'theme' ? {} : texts[id]), key, id, kind, name, owner, repo, icon, version, needs, dropped })) };
 }
 
 // What's on the card: {key: {version, row, root, update}}. With check, GitHub is asked for what's new.
@@ -1206,6 +1206,7 @@ else {
     ipcMain.handle('store-state', (_e, letter, check) => storeState(letter, check));
     ipcMain.handle('store-install', (_e, letter, key) => storeInstall(letter, key));
     ipcMain.handle('store-remove', (_e, letter, key) => storeRemove(letter, key));
+    ipcMain.handle('store-looks', async (_e, key) => { try { return await store.looks((await storeItem(key)).item, { cacheDir: storeDir() }); } catch { return []; } });
     ipcMain.handle('store-picture', async (_e, key) => { try { return await store.screenshot((await storeItem(key)).item, { cacheDir: storeDir() }); } catch { return null; } });
     ipcMain.handle('store-source', async (_e, key) => { try { await shell.openExternal(`https://github.com/${(await storeItem(key)).item.repo}`); } catch { } });
     ipcMain.handle('ytm-install', (_e, letter) => ytmInstall(letter));

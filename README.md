@@ -143,6 +143,9 @@ card in a reader or to the Q2 in USB storage mode.
   the Q2 can update and remove them too. Needs Q2 Pod 2.0.6 or later.
 - An update keeps what the app saved. Remove deletes its whole folder, with its sign-in and downloads.
 - Apps are made by other people and can read and change the card. The store says which ones run as root.
+- The list is read again when Q2 Sync is used, at most every ten minutes, so new apps and themes appear without a new
+  Q2 Sync. A theme made for newer firmware says so: an older Q2 leaves it off its own list.
+- A theme's page shows every look in its download (variants, dark and light).
 - The language packs aren't listed: the Q2 installs those in System settings → Language.
 
 `store.js` does the work, `store-text.json` has the descriptions, and `ui/store.js` draws it.

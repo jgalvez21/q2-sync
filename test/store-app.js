@@ -20,7 +20,7 @@ const on = n => fs.existsSync(path.join(root, n));
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqGeoBwAChwGAbcXSOgAAAABJRU5ErkJggg==', 'base64');
 const gh = fakeStore({
   sources: 'DiamondBond/q2-radio Internet Radio\nhadad95/q2-podcasts Podcasts\njs-surya/q2-vault Vault\njs-surya/q2-snapify Snapify\n[Games]\nCarbon-66/q2-doom Doom\n',
-  themes: 'zune  4  3  Zune\n', icons: { png, list: `Carbon-66/q2-doom\n${crypto.createHash('sha256').update(png).digest('hex')}\n` },
+  themes: 'zune  4  3  Zune\ncore  1  6  Core\n', icons: { png, list: `Carbon-66/q2-doom\n${crypto.createHash('sha256').update(png).digest('hex')}\n` },
   releases: {
     'DiamondBond/q2-radio': { tag: 'v1', zip: makeApp('radio', {}, 'name=Internet Radio\n') },
     'hadad95/q2-podcasts': { tag: 'v2', zip: makeApp('podcasts', {}, 'name=Podcasts\nrow=library\n') },
@@ -28,16 +28,16 @@ const gh = fakeStore({
     'js-surya/q2-snapify': { tag: 'v4', zip: makeApp('snapify', {}, 'name=Snapify\nneeds=vault\n') },
     'Carbon-66/q2-doom': { tag: 'v5', zip: makeApp('doom', { '.doom/big.wad': crypto.randomBytes(6 << 20) }, 'name=Doom\nrow=games\nrelocatable=1\n') },
   },
-  themeZips: { 'zune-4': theme('zune', '4') },
+  themeZips: { 'zune-4': theme('zune', '4'), 'core-1': theme('core', '1') },
 });
 // Every answer it can give, for the app's own fetch
 async function answers() {
   const raw = 'https://raw.githubusercontent.com/DiamondBond/', out = {};
   const urls = [raw + 'q2-pod/main/sources.list', raw + 'q2-pod-themes/main/themes.list', raw + 'q2-pod/main/assets/icons/store.list', raw + 'q2-pod/main/assets/icons/store.png',
-    raw + 'q2-pod-themes/main/screenshots/zune.png', 'https://api.github.com/repos/DiamondBond/q2-pod-themes/releases/tags/zune-4', 'https://github.com/DiamondBond/q2-pod-themes/releases/download/zune-4/zune.zip',
+    ...['zune-4', 'core-1'].flatMap(t => { const id = t.slice(0, -2); return [`${raw}q2-pod-themes/main/screenshots/${id}.png`, `https://api.github.com/repos/DiamondBond/q2-pod-themes/releases/tags/${t}`, `https://github.com/DiamondBond/q2-pod-themes/releases/download/${t}/${id}.zip`]; }),
     ...Object.entries(gh.releases).flatMap(([r, { tag }]) => [`https://api.github.com/repos/${r}/releases/latest`, `https://github.com/${r}/releases/latest`, `https://github.com/${r}/releases/download/${tag}/app.zip`])];
   for (const u of urls) { const r = await gh(u); out[u] = { status: r.status, location: r.headers.get('location'), body: Buffer.from(await r.arrayBuffer()).toString('base64') }; }
-  out[raw + 'q2-pod-themes/main/screenshots/zune.png'].body = png.toString('base64');
+  for (const id of ['zune', 'core']) out[`${raw}q2-pod-themes/main/screenshots/${id}.png`].body = png.toString('base64');
   return out;
 }
 
@@ -161,6 +161,17 @@ async function answers() {
   await press('t:zune');
   await toast('Zune is on your Q2. Choose it in System settings → Appearance → Theme.');
   assert.match(read('.q2/themes/zune/theme.txt'), /version 4/);
+  // One for newer firmware says so; and one that comes out later appears by itself
+  await press('t:core');
+  await toast('It needs Q2 Pod 2.1.3 or later.');
+  assert.match(read('.q2/themes/core/theme.txt'), /version 1/);
+  await app.evaluate(() => {
+    const was = global.fetch, now = Date.now;
+    Date.now = () => now() + 11 * 60000;
+    global.fetch = async (url, o) => (/themes\.list$/.test(url) ? new Response('zune  4  3  Zune\ncore  1  6  Core\nfresh  1  7  Fresh\n') : was(url, o));
+  });
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 11 * 60000; window.dispatchEvent(new Event('focus')); });
+  await pill('t:fresh', 'Install');
   await shot('themes');
   await idle();
 

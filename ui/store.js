@@ -8,11 +8,11 @@ const Store = (() => {
   const CHIPS = [['', 'All'], ['streaming', 'Streaming'], ['library', 'Library'], ['system', 'System']];
   const YTM = { short: 'Your YouTube Music library with endless shuffle', row: 'streaming',
     desc: 'Shuffle your whole library with no limit, stream over Wi-Fi, or download songs to the card. Q2 Sync signs you in with the YouTube Music session in Firefox. Q2 Sync also prepares Premium audio at 256 kbps for it.' };
-  let items = [], offline = null, loading = null;
+  let items = [], offline = null, loading = null, loaded = 0;
   let page = null, open = null, chip = '', words = '';
   let letter = '', card = {}, checked = {};       // what's on the chosen card, and when it was last checked for updates
   const queues = {};       // letter: the keys waiting, the one being installed first
-  const pictures = {};
+  const pictures = {}, looks = {};
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const button = (cls, text, onClick) => { const b = el('button', cls, text); b.addEventListener('click', onClick); return b; };
@@ -73,7 +73,7 @@ const Store = (() => {
         if (r.offline) q.length = 0;      // the rest would fail the same
       } else if (!r.cancelled) {
         last = i.name;
-        if (!player || !player.error) toast(was ? `${i.name} is up to date on your Q2.${i.key === 'ytmusic' ? ' Turn the Q2 off and on again before you open it.' : ''}` : i.kind === 'theme' ? `${i.name} is on your Q2. Choose it in ${placeOnQ2(i)}.` : `${i.name} is on your Q2. Find it in ${placeOnQ2(i, r)}.`);
+        if (!player || !player.error) toast(was ? `${i.name} is up to date on your Q2.${i.key === 'ytmusic' ? ' Turn the Q2 off and on again before you open it.' : ''}` : i.kind === 'theme' ? `${i.name} is on your Q2. Choose it in ${placeOnQ2(i)}.${i.needs ? ` It needs ${i.needs}.` : ''}` : `${i.name} is on your Q2. Find it in ${placeOnQ2(i, r)}.`);
         // What it needs to work goes after it
         for (const id of r.needs || []) { const n = items.find(x => x.id === id && x.kind !== 'theme' && !x.dropped); if (n && !(card[n.key]) && !q.includes(n.key)) q.unshift(n.key); }
       }
@@ -128,6 +128,7 @@ const Store = (() => {
     loading = window.q2.storeCatalogue(force);
     const c = await loading;
     loading = null;
+    loaded = Date.now();
     items = c.items.map(i => (i.key === 'ytmusic' ? { ...i, ...YTM } : i));
     if (offline && !c.offline) checked = {};      // the card couldn't be checked either
     offline = c.offline || null;
@@ -135,6 +136,13 @@ const Store = (() => {
     if (page) render(true);
     if (letter && !queue().running) await readCard();
     checkCard();
+  }
+
+  // What's new in the store shows by itself, without closing Q2 Sync
+  function renew() {
+    if (!page || !items.length || Date.now() - loaded < 600000 || Object.values(queues).some(q => q.running)) return false;
+    load();
+    return true;
   }
 
   // ------------------------------------------------------------ drawing
@@ -153,6 +161,25 @@ const Store = (() => {
     if (pictures[i.key]) show(pictures[i.key]);
     else window.q2.storePicture(i.key).then(src => { if (src) pictures[i.key] = src; show(src); });
     return d;
+  }
+  // Every look that comes in a theme's one download
+  function looksOf(i) {
+    const box = el('div', 's-looks');
+    const show = list => {
+      if (list.length < 2) return;
+      const g = el('div', 's-grid s-themes');
+      g.append(...list.map(l => {
+        const c = el('div', 'card s-theme'), d = el('div', 's-shot'), foot = el('div', 's-theme-foot');
+        d.style.backgroundImage = `url("${l.src}")`;
+        foot.append(el('div', 's-name ellipsis grow', l.name));
+        c.append(d, foot);
+        return c;
+      }));
+      box.append(heading(`${list.length} looks in one download`), el('div', 'desc', 'Change them on the Q2 in System settings → Appearance: Variant for the colours, Light Mode for dark and light.'), g);
+    };
+    if (looks[i.key]) show(looks[i.key]);
+    else window.q2.storeLooks(i.key).then(l => { if (l.length) looks[i.key] = l; show(l); });
+    return box;
   }
   const pill = i => { const b = button('btn s-pill', '', e => { e.stopPropagation(); press(i); }); b.dataset.pill = i.key; return b; };
   const bar = i => { const b = el('div', 'progress s-bar hidden'); b.dataset.bar = i.key; b.append(el('div', 'progress-fill')); return b; };
@@ -213,7 +240,8 @@ const Store = (() => {
     const system = i => i.row === 'network' || !!i.where;
     const chips = page !== 'apps' ? [] : CHIPS.map(([id, name]) => { const b = button('btn s-chip', name, () => { chip = id; render(); }); b.setAttribute('aria-pressed', String(chip === id)); return b; });
     const those = items.filter(i => i.kind === kind && shown(i) && (page !== 'apps' || !chip || (chip === 'system' ? system(i) : !system(i) && (i.row || 'streaming') === chip)));
-    return [heading(PAGES[page], ...chips), ...(those.length ? groups(those) : [el('div', 's-empty', 'Nothing to show without internet.')])];
+    return [heading(PAGES[page], ...chips), ...(those.length ? groups(those) : [el('div', 's-empty', 'Nothing to show without internet.')]),
+      ...(page === 'themes' ? [el('div', 'desc', 'Classic, Minimal, Modern and Classic Modern are already on the Q2: System settings → Appearance → Theme.')] : [])];
   }
 
   function detail(i) {
@@ -225,12 +253,13 @@ const Store = (() => {
     const facts = el('div', 'card settings');
     const fact = (name, value) => { const s = el('div', 'setting s-fact'); s.append(el('div', 'desc', name), typeof value === 'string' ? el('div', 'grow', value) : value); facts.append(s); };
     fact('On the Q2', placeOnQ2(i));
+    if (i.needs) fact('Needs', `${i.needs[0].toUpperCase()}${i.needs.slice(1)}. The Q2’s own version is in System settings → About.`);
     if (i.kind !== 'theme') {
       fact('Access', i.root || (on && on.root) ? 'Runs as root: it can read and change anything on the Q2, not only the card.' : 'Like every Q2 app, it can read and change the card and use Wi-Fi. Install apps only from people you trust.');
     }
     fact('Source', button('s-link', `github.com/${i.repo}`, () => window.q2.storeSource(i.key)));
     fact('Safety', i.key === 'ytmusic' ? 'It comes with Q2 Sync and is checked before and after it’s copied.' : 'The download is checked against the size and SHA-256 that GitHub recorded, and read back from the card.');
-    return [button('btn s-back', '‹ Back', () => go(null)), ...(i.kind === 'theme' ? [picture(i)] : []), top, ...(i.desc ? [el('div', 'card s-text', i.desc)] : []), facts];
+    return [button('btn s-back', '‹ Back', () => go(null)), ...(i.kind === 'theme' ? [picture(i)] : []), top, ...(i.desc ? [el('div', 'card s-text', i.desc)] : []), facts, ...(i.kind === 'theme' ? [looksOf(i)] : [])];
   }
 
   function render(keep) {
@@ -274,12 +303,13 @@ const Store = (() => {
     open = null; words = ''; $('storeSearch').value = '';
     if (!page) return;
     render();
-    if (!items.length || offline) load(!!offline); else checkCard();
+    if (!items.length || offline) load(!!offline); else if (!renew()) checkCard();
   }
   function start() {
     $('storeSearch').addEventListener('input', () => { words = $('storeSearch').value.trim(); open = null; render(); });
     $('storeSearch').addEventListener('keydown', e => { if (e.key === 'Escape') { $('storeSearch').value = ''; words = ''; render(); } });
     $('storeEject').addEventListener('click', ejectOrMount);
+    window.addEventListener('focus', renew);
     window.q2.on('progress', p => {
       if (!p.store) return;
       const q = queues[p.letter];

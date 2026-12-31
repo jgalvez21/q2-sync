@@ -30,9 +30,18 @@ test('reads the official list as the Q2 does', () => {
   assert.equal(items[2].bin, '.two/q2-two');
 });
 
-test('reads the list of themes, skipping lines the Q2 would', () => {
-  const t = store.parseThemes('# id  version  level  Name\npaper         2  4  Paper\ncupertino-32  4  4  Cupertino Compact\nnew  1  6  Too new\n../x  1  4  Bad\none 1 4 Single spaces\n');
-  assert.deepEqual(t.map(i => [i.key, i.version, i.name]), [['t:paper', '2', 'Paper'], ['t:cupertino-32', '4', 'Cupertino Compact']]);
+test('reads the list of themes, newer levels too', () => {
+  const t = store.parseThemes('# id  version  level  Name\npaper         2  4  Paper\ncupertino-32  4  4  Cupertino Compact\ncore  1  6  Core\nlater  1  7  Later\nmuch  1  12  Much later\n../x  1  4  Bad\none 1 4 Single spaces\n');
+  assert.deepEqual(t.map(i => [i.key, i.version, i.name, i.needs]), [['t:paper', '2', 'Paper', undefined], ['t:cupertino-32', '4', 'Cupertino Compact', undefined],
+    ['t:core', '1', 'Core', 'Q2 Pod 2.1.3 or later'], ['t:later', '1', 'Later', 'the newest Q2 Pod'], ['t:much', '1', 'Much later', 'the newest Q2 Pod']]);
+});
+
+test('knows the looks in a theme’s one download', () => {
+  const names = raw => store.parseLooks(raw).map(l => [l.id, l.name]);
+  assert.deepEqual(names('name Paper\nend\n'), []);
+  assert.deepEqual(names('bundle neo\n'), [['', 'Dark'], ['light', 'Light']]);
+  assert.deepEqual(names('variant summer Summer\nvariant ../x Bad\nvariant pond Old Pond\r\n'), [['', 'Summer'], ['pond', 'Old Pond']]);
+  assert.deepEqual(names('bundle core\nvariant blue Blue\nvariant lime Lime\n'), [['', 'Blue'], ['light', 'Light'], ['lime', 'Lime']]);
 });
 
 test('the catalogue is kept for when there is no internet', async () => {

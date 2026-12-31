@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('q2', {
   storeState: (letter, check) => ipcRenderer.invoke('store-state', letter, check),
   storeInstall: (letter, key) => ipcRenderer.invoke('store-install', letter, key),
   storeRemove: (letter, key) => ipcRenderer.invoke('store-remove', letter, key),
+  storeLooks: key => ipcRenderer.invoke('store-looks', key),
   storePicture: key => ipcRenderer.invoke('store-picture', key),
   storeSource: key => ipcRenderer.invoke('store-source', key),
   mount: letter => ipcRenderer.invoke('mount', letter),

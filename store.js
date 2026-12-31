@@ -80,13 +80,17 @@ function parseSources(list) {
   return items;
 }
 
-// "id  version  level  Name", two or more spaces between
+// "id  version  level  Name", two or more spaces between. The level says how new a firmware the theme needs: an
+// older one leaves it off its list. The card doesn't say which firmware the Q2 has, so here every level is
+// listed, the ones still to come too, and needs says what to look for on the Q2.
+const NEEDS = { 6: 'Q2 Pod 2.1.3 or later' };
+const needsOf = level => NEEDS[level] || (level > 6 ? 'the newest Q2 Pod' : undefined);
 function parseThemes(list) {
   const items = [];
   for (const line of list.split('\n')) {
-    const m = /^([a-z0-9-]{1,15}) {2,}([A-Za-z0-9._-]{1,7}) {2,}([1-5]) {2,}(\S.*?)\s*$/.exec(line);
+    const m = /^([a-z0-9-]{1,15}) {2,}([A-Za-z0-9._-]{1,7}) {2,}([1-9][0-9]?) {2,}(\S.*?)\s*$/.exec(line);
     if (!m || RESERVED.includes(m[1]) || items.some(i => i.id === m[1])) continue;
-    items.push({ key: 't:' + m[1], id: m[1], kind: 'theme', name: m[4], version: m[2], owner: 'DiamondBond', repo: THEMES });
+    items.push({ key: 't:' + m[1], id: m[1], kind: 'theme', name: m[4], version: m[2], owner: 'DiamondBond', repo: THEMES, needs: needsOf(+m[3]) });
   }
   return items;
 }
@@ -138,17 +142,37 @@ async function loadIcons(at, fetchImpl) {
   } catch { return none; }
 }
 
-// A theme's picture, as a data: address
-async function screenshot(item, { cacheDir, fetchImpl }) {
-  const file = path.join(cacheDir, `theme-${item.id}-${item.version}.png`);
+// A theme's picture, or one of its looks', as a data: address
+async function screenshot(item, { cacheDir, fetchImpl, look }) {
+  const file = path.join(cacheDir, `theme-${item.id}-${item.version}${look ? '.' + look : ''}.png`);
   let png = await fsp.readFile(file).catch(() => null);
   if (!png) {
-    png = await get(`https://raw.githubusercontent.com/${THEMES}/main/screenshots/${item.id}.png`, { fetchImpl });
+    png = await get(`https://raw.githubusercontent.com/${THEMES}/main/screenshots/${item.id}${look ? '/' + look : ''}.png`, { fetchImpl });
     if (png.toString('latin1', 0, 4) !== '\x89PNG') throw new Error('not a picture');
     await fsp.mkdir(cacheDir, { recursive: true });
     await fsp.writeFile(file, png);
   }
   return 'data:image/png;base64,' + png.toString('base64');
+}
+
+// The looks a theme's one download has, as [{id, name}]: its variants, the first being the one it starts with
+// (id ''), and Light when it has both modes. [] for a theme with a single look.
+function parseLooks(raw) {
+  const looks = [];
+  for (const m of raw.matchAll(/^variant ([a-z0-9-]{1,15}) (\S.{0,26}?)\s*$/gm)) if (looks.length < 16) looks.push({ id: looks.length ? m[1] : '', name: m[2] });
+  if (/^bundle /m.test(raw)) looks.splice(1, 0, ...(looks.length ? [] : [{ id: '', name: 'Dark' }]), { id: 'light', name: 'Light' });
+  return looks;
+}
+async function looks(item, { cacheDir, fetchImpl }) {
+  const file = path.join(cacheDir, `theme-${item.id}-${item.version}.txt`);
+  let raw = await text(file);
+  if (!raw) {
+    raw = String(await get(`https://raw.githubusercontent.com/${THEMES}/main/themes/${item.id}/theme.txt`, { fetchImpl }));
+    await fsp.mkdir(cacheDir, { recursive: true });
+    await fsp.writeFile(file, raw);
+  }
+  const found = await Promise.all(parseLooks(raw).map(async l => ({ name: l.name, src: await screenshot(item, { cacheDir, fetchImpl, look: l.id }).catch(() => null) })));
+  return found.filter(l => l.src);
 }
 
 // ------------------------------------------------------------ the card
@@ -420,4 +444,4 @@ async function remove(root, item, items) {
   await records();
 }
 
-module.exports = { parseSources, parseThemes, catalogue, screenshot, installed, updates, release, install, remove, entries, forget: () => { cached = null; tags.clear(); } };
+module.exports = { parseSources, parseThemes, parseLooks, catalogue, screenshot, looks, installed, updates, release, install, remove, entries, forget: () => { cached = null; tags.clear(); } };

@@ -12,7 +12,10 @@ const store = require('../store');
   fs.mkdirSync(root);
   const { items, sheet } = await store.catalogue({ cacheDir: path.join(work, 'cache') });
   console.log(`${items.length} in the store, icons: ${!!sheet}, without a text: ${items.filter(i => i.kind !== 'theme' && !require('../store-text.json')[i.id]).map(i => i.id).join(', ') || 'none'}`);
-  const some = ['2048', 'toolbox', 'radio', 'librespot', 'doom', 't:zune', 't:unix'].map(k => items.find(i => i.key === k)).filter(Boolean);
+  // Every theme of the real list is shown: a new level mustn't hide any
+  const listed = (await (await fetch('https://raw.githubusercontent.com/DiamondBond/q2-pod-themes/main/themes.list')).text()).split('\n').filter(l => /^[^#\s]/.test(l));
+  assert.equal(items.filter(i => i.kind === 'theme').length, listed.length);
+  const some = ['2048', 'toolbox', 'radio', 'librespot', 'doom', 't:zune', 't:unix', 't:core', 't:cupertino-32'].map(k => items.find(i => i.key === k)).filter(Boolean);
   for (const i of some) console.log(i.key, JSON.stringify(await store.install(root, i, {})));
   const found = await store.updates(await store.installed(root, items), items);
   console.log(found);

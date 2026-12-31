@@ -59,6 +59,8 @@ html:not(.linux) .s-link { color: color-mix(in srgb, var(--accent) 80%, var(--te
 .s-theme { position: relative; padding: 0; overflow: hidden; }
 .s-shot { aspect-ratio: 758 / 320; background: var(--control) center / cover no-repeat; }
 #store > .s-shot { border-radius: var(--radius); flex: none; }
+.s-looks { display: flex; flex-direction: column; gap: 10px; }
+.s-looks:empty { display: none; }
 .s-theme-foot { display: flex; align-items: center; gap: 8px; padding: 9px 10px 10px 14px; }
 .s-theme > .s-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; }
 
