@@ -123,3 +123,15 @@ test('a second copy left off stays off here, until it changes or it’s reset', 
   assert.equal(c.forgetAnswers(s, 'win'), 1);
   assert.equal(c.decide(f(100), null, s, 'k', 'win'), 'copy');
 });
+test('another date but the same bytes, seen once: no copy on that computer until the song or the card’s changes', () => {
+  const s = after('win'), newer = f(100, T + 77 * H + 60000);
+  assert.equal(c.decide(newer, f(100), s, 'k', 'lin'), 'copy');
+  c.noteSeen(s, 'k', f(100), 'lin'); c.noteSameBytes(s, 'k', newer, 'lin');
+  assert.equal(c.decide(newer, f(100), s, 'k', 'lin'), 'same');
+  assert.equal(c.decide(f(100), f(100), s, 'k', 'win'), 'same');
+  assert.equal(c.decide(newer, f(100), s, 'k', 'win'), 'copy', 'only known for the computer that compared it');
+  assert.equal(c.decide(f(100, newer.mtimeMs + H), f(100), s, 'k', 'lin'), 'copy');
+  assert.equal(c.decide(f(101, newer.mtimeMs), f(100), s, 'k', 'lin'), 'copy');
+  c.noteCopied(s, 'k', f(100, T + 200 * H), 'win');
+  assert.equal(c.decide(f(100, T + 300 * H), f(100, T + 200 * H), s, 'k', 'lin'), 'copy');
+});

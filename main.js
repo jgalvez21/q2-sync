@@ -9,7 +9,7 @@ const { execFile } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 const card = require('./card');
-const { findSame, audioKey, shortKey } = require('./same');
+const { findSame, sameSong, audioKey, shortKey } = require('./same');
 const { kindOf } = require('./kind');
 const twoway = require('./twoway');
 const aac = require('./convert');
@@ -179,6 +179,9 @@ function wanted(name, musicOnly) {
 }
 function send(channel, data) { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }
 
+// Pairs already compared since the app opened, so a sync doesn't read again what its preview did
+const alike = new Set();
+
 // Compares the library with the card, or the iPhone (files reads it, on names it). copy: to copy; old: the other form, FLAC or AAC, of songs already there; back:
 // removed from the card on another computer but still here; renamed: on the card by another name; twins: second copies of a song (same.js); del: deleted from this library; foreign: on the card, but never in this library.
 // two: syncing both ways, with what both had after the last time (twoway.js). Then also bring: to copy to the library;
@@ -213,6 +216,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   plan.libraryFiles = library.length;
   if (two) plan.names = new Set(library.map(f => f.rel));
   const byKey = new Map(), leftOff = [];
+  let compared = 0;
   // Whether what's missing on the device can be trusted to have been deleted there
   const readable = !unreadThere && [...onCard.values()].some(f => twoway.isAudio(f.name));
   if (two && two.known && !readable) plan.skipped.push(`Nothing was deleted from your library: the ${on} ${unreadThere ? 'couldn’t all be read' : 'has no songs on it'}`);
@@ -263,10 +267,17 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
       else if (!existing && base) what = 'copy';
       else if (existing && !convert) what = await twoway.both({ what, b: base, lib: st, there: existing, libPath: full, therePath: existing.full });
     }
+    // The same size and only another date: the bytes decide, or a library that iCloud downloaded here would be copied whole
+    let sameBytes = false;
+    if (what === 'copy' && existing && !old && !convert && files === local && existing.size === st.size && !(state.files[key] || {}).src) {
+      const id = JSON.stringify([full, st.size, st.mtimeMs, existing.full, existing.mtimeMs]);
+      comparing(job, 'Comparing songs that only have another date…')(++compared);
+      if (alike.has(id) || await sameSong(full, existing.full) === 'exact') { alike.add(id); sameBytes = true; what = 'same'; }
+    }
     if (what === 'same' && aac.isList(name) && !!convert !== !!(state.files[key] || {}).src) what = 'copy';
     if (convert === 'aac' && (what === 'copy' || what === 'ask' || what === 'gone')) file.size = await aac.estimate(full, st.size);
     switch (what) {
-      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0, from: convert === 'aac' && !twoway.onlyInCloud(st) ? full : null, lib: { size: st.size, mtimeMs: st.mtimeMs } }); if (old) plan.old.push({ ...old, to: key }); break;
+      case 'same': plan.same++; plan.seen.push({ key, card: existing, src: convert ? st.size : 0, from: convert === 'aac' && !twoway.onlyInCloud(st) ? full : null, sameBytes, lib: { size: st.size, mtimeMs: st.mtimeMs } }); if (old) plan.old.push({ ...old, to: key }); break;
       case 'copy': plan.copy.push(file); break;
       case 'ask': plan.back.push(file); break;
       case 'gone': plan.libDel.push({ ...file, base }); break;
@@ -324,7 +335,7 @@ async function buildPlan({ job, files, on, srcRoot, cardRoot, dstRoot, musicOnly
   return plan;
 }
 
-const comparing = job => (n, of) => { if (n % 50 === 0) send('status', { letter: job.letter, late: true, text: `Comparing songs by their audio… ${n.toLocaleString()}${of ? ` of ${of.toLocaleString()}` : ''}` }); };
+const comparing = (job, what = 'Comparing songs by their audio…') => (n, of) => { if (n % 50 === 0) send('status', { letter: job.letter, late: true, text: `${what} ${n.toLocaleString()}${of ? ` of ${of.toLocaleString()}` : ''}` }); };
 
 // Syncing both ways: the device's songs that the library doesn't have, and the library's that were deleted there.
 async function planBack({ plan, two, job, on, state, me, onCard, keep, library, downloads, srcRoot, dstRoot }) {
@@ -736,6 +747,7 @@ async function run(opts, previewOnly) {
     state.computers[me] = { name, last: new Date().toISOString() };
     for (const f of plan.seen) {
       card.noteSeen(state, f.key, f.card, me, f.src);
+      if (f.sameBytes) card.noteSameBytes(state, f.key, f.lib, me);
       // Converted by an older Q2 Sync, which didn't note the FLAC's audio
       if (f.from && !state.files[f.key].au) { const au = shortKey(await audioKey(f.from)); if (au) state.files[f.key].au = au; }
     }

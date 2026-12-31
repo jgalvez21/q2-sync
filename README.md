@@ -34,6 +34,7 @@ names of your computers), so a computer with an older library doesn't undo anoth
 | On the card and in this library | What happens |
 |---|---|
 | Changed on one computer only | That change goes to the card |
+| The same song, only its date is another (iCloud dates what it downloads on each computer) | Not copied: the start, middle and end of both are compared, once |
 | Changed on both, or this library is behind | The newest stays; Details says which |
 | Only on the card, deleted from this library | With **Remove songs I deleted**, removed after asking |
 | Only on the card, never in this library | Stays, unless you choose to remove it |

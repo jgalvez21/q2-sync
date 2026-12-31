@@ -105,6 +105,18 @@ const song = (n, size = 5000) => Buffer.alloc(size, n);
   await sync('one', { answers: ['Copy them again'] });
   assert.deepEqual(there(), [...before, 'F.mp3'].sort());
   assert.equal((await sync('one')).title, 'Up to date');
+
+  // Only the dates are other ones, as when iCloud downloads the same library on another computer: nothing is copied
+  put('three', 'same.mp3', song(8)); put('three', 'edited.mp3', song(9));
+  await sync('three', { answers: [] });
+  const file = path.join(root, 'Music', 'same.mp3'), was = fs.statSync(file).mtimeMs, ino = inode('same.mp3');
+  put('three', 'same.mp3', song(8), T + 500000); put('three', 'edited.mp3', song(10), T + 500000);
+  const d = await sync('three', { preview: /1 file to copy/ });
+  assert.equal(d.what, 'Copied 1 file');
+  assert.deepEqual(fs.readFileSync(path.join(root, 'Music', 'edited.mp3')), song(10), 'the same size, but another song');
+  assert.equal(fs.statSync(file).mtimeMs, was);
+  if (!WIN) assert.equal(inode('same.mp3'), ino, 'not copied');
+  assert.equal((await sync('three')).title, 'Up to date');
   console.log('OK', device);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

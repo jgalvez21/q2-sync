@@ -83,6 +83,7 @@ function decide(lib, card, state, key, me, inApp = false) {
   if (rec && rec.size === card.size && sameTime(rec.mtime, card.mtimeMs)) {
     // The card has what the record says, so its exact time can be trusted.
     if (sizeOf(rec) === lib.size && near(rec.mtime, lib.mtimeMs)) return 'same';
+    if (rec.also && rec.also[me] && sizeOf(rec) === lib.size && near(rec.also[me], lib.mtimeMs)) return 'same';
     if (rec.by === me) return 'copy';
     if (lib.mtimeMs > rec.mtime) return 'copy';
     return sizeOf(rec) === lib.size ? 'same' : 'keep-newer';
@@ -129,6 +130,12 @@ function noteSeen(state, key, card, me, src) {
   delete rec.taken;
   delete state.removed[key];
 }
+// lib is the song the card has, byte for byte, with another date: iCloud gives its own to what it downloads on each computer.
+// Remembered so it isn't compared every time. After noteSeen; noteCopied forgets it.
+function noteSameBytes(state, key, lib, me) {
+  const rec = state.files[key];
+  rec.also = { ...rec.also, [me]: Math.round(lib.mtimeMs) };
+}
 function noteRemoved(state, key, card, me) {
   const { src } = state.files[key] || {};
   delete state.files[key];
@@ -173,4 +180,4 @@ function names(state, ids, me) {
   return [...new Set(ids)].filter(id => id && id !== me).map(id => (state.computers[id] && state.computers[id].name) || 'another computer');
 }
 
-module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteRemoved, noteKept, noteRenamed, noteLeftOff, noteTwin, twinOf, noteTaken, realTime, forgetAnswers, names };
+module.exports = { cardKey, cardName, cardFolder, sameTime, load, save, decide, decideExtra, noteCopied, noteSeen, noteSameBytes, noteRemoved, noteKept, noteRenamed, noteLeftOff, noteTwin, twinOf, noteTaken, realTime, forgetAnswers, names };
