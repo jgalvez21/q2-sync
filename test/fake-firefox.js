@@ -24,3 +24,18 @@ const login = (who, more = {}) => ['SID', 'SAPISID', '__Secure-3PAPISID', 'LOGIN
 const menu = name => ({ responseContext: { serviceTrackingParams: [{ params: [{ key: 'logged_in', value: name ? '1' : '0' }] }] },
   ...(name ? { actions: [{ openPopupAction: { popup: { header: { activeAccountHeaderRenderer: { accountName: { runs: [{ text: name }] } } } } } }] } : {}) });
 module.exports = { firefox, login, menu };
+
+// Run as Firefox is, with -profile DIR URL: someone signs in there once the file FAKE_FIREFOX.login says who
+if (require.main === module) {
+  const args = process.argv.slice(2), at = process.env.FAKE_FIREFOX, ff = firefox(args[args.indexOf('-profile') + 1]);
+  fs.appendFileSync(at + '.opened', JSON.stringify(args) + '\n');
+  let who = '';
+  setInterval(() => {
+    let now = '';
+    try { now = fs.readFileSync(at + '.login', 'utf8'); } catch { }
+    if (now === who) return;
+    who = now;
+    if (who === 'close') { ff.close(); process.exit(0); }
+    if (who) ff.add(login(who));
+  }, 200);
+}

@@ -228,7 +228,7 @@ async function refreshYtm() {
     $('ytmDesc').textContent = p.current ? 'YouTube changes it every week or two: sync or Update to keep up.'
       : 'Made by an older Q2 Sync: press Update.';
   }
-  if (!ytm.older && out.length) $('ytmDesc').textContent = `${out.join(' and ')}: not signed in yet. Press Sign in, and Q2 Sync takes your account from Firefox.`;
+  if (!ytm.older && out.length) $('ytmDesc').textContent = `${out.join(' and ')}: not signed in yet. Press Sign in: a Firefox window opens, and you sign in to YouTube Music there.`;
   else if (!ytm.older && waiting.length) $('ytmDesc').textContent = openOnQ2(waiting);
   updateButtons();
 }
@@ -240,14 +240,15 @@ async function signInYtm() {
   if (signingIn) { await window.q2.ytmSignIn(letter); return; }
   signingIn = true;
   $('ytmSignInBtn').textContent = 'Stop waiting';
-  setStatus('Looking for your YouTube Music account in Firefox…', letter);
+  setStatus('Opening a Firefox window for the Q2’s sign-in…', letter);
   const r = await window.q2.ytmSignIn(letter);
   signingIn = false;
   await refreshYtm();
   setStatus('Ready', letter);
   if (r.cancelled) return;
   if (r.error) { toast(`Couldn’t sign in: ${r.error}.`, true); return; }
-  toast(r.name ? `Signed in as ${r.name}. ${openOnQ2(r.apps)}` : `${openOnQ2(r.apps)}${r.unchecked ? ' YouTube couldn’t be asked from here, so the Q2 will check it.' : ''}`);
+  const note = r.everyday ? ' It’s a copy of your everyday Firefox’s, which may not last: a window of its own didn’t open.' : '';
+  toast((r.name ? `Signed in as ${r.name}. ${openOnQ2(r.apps)}` : `${openOnQ2(r.apps)}${r.unchecked ? ' YouTube couldn’t be asked from here, so the Q2 will check it.' : ''}`) + note);
 }
 
 async function updateYtm(force, quiet, letter = $('driveSelect').value) {

@@ -934,8 +934,9 @@ async function ytmInstall(letter) {
 }
 
 // ------------------------------------------------------------ YouTube Music sign-in (signin.js)
-// Takes the sign-in from Firefox. With none there, opens YouTube Music in Firefox and waits for it, up
-// to ten minutes. Pressed again meanwhile, it stops waiting.
+// Opens YouTube Music in a Firefox window of its own (own-firefox.js) and waits up to ten minutes for a
+// sign-in there, which then is the Q2's alone. Pressed again meanwhile, it stops waiting. If that window
+// can't be opened, the sign-in of the Firefox used every day will do.
 const SIGNIN_WAIT = 10 * 60000, SIGNIN_EVERY = 3000;
 let signingIn = null;
 async function ytmSignIn(letter) {
@@ -944,42 +945,44 @@ async function ytmSignIn(letter) {
   if (!drive) return { error: 'no card chosen' };
   if (drive.readOnly) return { error: 'the card is read-only' };
   if (jobs.has(letter) || ytmBusy) return { error: 'wait for the current task to finish' };
-  if (!require('./signin').appsOn(drive.root).length) return { error: 'YouTube Music isn’t on this card' };
+  const signin = require('./signin');
+  if (!signin.appsOn(drive.root).length) return { error: 'YouTube Music isn’t on this card' };
   const me = signingIn = { stop: false };
+  const there = () => { const now = q2CardOf(letter); return now && now.root === drive.root && signin.appsOn(drive.root).length; };
+  let own = null;
   try {
-    const signin = require('./signin'), refused = new Set(), until = Date.now() + SIGNIN_WAIT;
-    for (let first = true; ; first = false) {
-      const now = q2CardOf(letter);
-      if (!now || now.root !== drive.root || !signin.appsOn(drive.root).length) return { error: 'the card was taken out' };
-      // Not while the card is being written: a sync may have started meanwhile
-      if (first || !(jobs.has(letter) || ytmBusy)) {
-        const r = await signin.signIn(drive.root, { refused });
-        if (r.done) return r;
-        if (first) {
-          if (r.unread) return { error: `Firefox’s cookies can’t be read (${r.unread})` };
-          if (!await openInFirefox(signin.MUSIC)) return { error: r.firefox ? 'Firefox didn’t open: sign in to music.youtube.com there and press Sign in again' : 'it’s taken from Firefox, which isn’t on this computer' };
-          send('status', { letter, text: 'Sign in to YouTube Music in Firefox. Q2 Sync goes on by itself.' });
-        }
-      }
+    own = await require('./own-firefox').open(signin.MUSIC);
+    if (me.stop) return { cancelled: true };
+    if (!own) {
+      const r = await signin.signIn(drive.root);
+      if (r.done) return { ...r, everyday: true };
+      return { error: r.unread ? `Firefox’s cookies can’t be read (${r.unread})` : 'it needs Firefox, which didn’t open' };
+    }
+    send('status', { letter, text: 'Sign in to YouTube Music in the new Firefox window. Q2 Sync goes on by itself.' });
+    const until = Date.now() + SIGNIN_WAIT;
+    for (;;) {
+      if (!there()) return { error: 'the card was taken out' };
+      const closed = own.closed();      // before looking: a sign-in just made counts though the window is gone
+      const found = await signin.look({ folders: own.folders });      // asked again each time: YouTube may say no halfway through a sign-in
       if (me.stop) return { cancelled: true };
-      if (Date.now() > until) return { error: 'nobody signed in to YouTube Music in Firefox' };
+      // Not while the card is being written: a sync may have started meanwhile
+      if (found.cookies && !(jobs.has(letter) || ytmBusy)) {
+        send('status', { letter, text: 'Putting your sign-in on the card…' });
+        await own.close();      // first, so what's taken is the last this Firefox made of it
+        const last = await signin.look({ folders: own.folders }), best = last.cookies ? last : found;
+        if (!there()) return { error: 'the card was taken out' };
+        const { cookies, ...r } = best;
+        return { done: true, ...r, apps: await signin.put(drive.root, cookies) };
+      }
+      if (closed && !found.cookies) return { error: 'the Firefox window was closed before signing in' };
+      if (Date.now() > until) return { error: 'nobody signed in to YouTube Music in the Firefox window' };
       for (let t = 0; t < SIGNIN_EVERY && !me.stop; t += 100) await new Promise(r => setTimeout(r, 100));
       if (me.stop) return { cancelled: true };
     }
-  } catch (e) { return { error: e.message }; } finally { signingIn = null; }
-}
-// Firefox itself, as it may not be the default browser. On Windows "start" finds it as Run does.
-function openInFirefox(url) {
-  return new Promise(resolve => {
-    const done = err => resolve(!err);
-    if (LINUX) {
-      const child = require('child_process').spawn('firefox', [url], { detached: true, stdio: 'ignore' });
-      child.on('error', done);
-      child.on('spawn', () => { child.unref(); done(); });
-    } else {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process firefox -ArgumentList '${url}' -ErrorAction Stop`], { windowsHide: true, timeout: 20000 }, done);
-    }
-  });
+  } catch (e) { return { error: e.message }; } finally {
+    if (own) { await own.close(); await own.wipe(); }
+    signingIn = null;
+  }
 }
 
 // ------------------------------------------------------------ Q2 Pod firmware (firmware.js)
@@ -1138,7 +1141,8 @@ async function leave() {
   for (const job of jobs.values()) { job.cancelled = true; if (job.convert) job.convert.abandon(); }
   for (const job of copying) job.stream.destroy(new Error('Stopped'));
   const over = (async () => {
-    while (copying.some(j => jobs.get(j.letter) === j)) await new Promise(r => setTimeout(r, 100));
+    if (signingIn) signingIn.stop = true;      // its Firefox closes and its profile goes
+    while (signingIn || copying.some(j => jobs.get(j.letter) === j)) await new Promise(r => setTimeout(r, 100));
     await android.returned();
   })();
   await Promise.race([over.catch(() => { }), new Promise(r => setTimeout(r, 30000))]);
@@ -1228,6 +1232,7 @@ else {
     ipcMain.handle('ytm-fix', (_e, letter) => ytmFix(letter));
     createWindow();
     startDriveWatch();
+    setTimeout(() => require('./own-firefox').clearOld(), 3000);
   });
   app.on('window-all-closed', leave);
 }

@@ -1,8 +1,16 @@
-**Not tried on a real Q2:** Q2 Sync 1.10.3 and YouTube Music 1.6.0 were tested on computers only, with pretend cards, drives and phones, made-up libraries and a simulated YouTube. Not tried with a library in iCloud, nor the new library lists with a real account.
+**Not tried on a real Q2:** Q2 Sync 1.10.4 and YouTube Music 1.7.1 were tested on computers only, with pretend cards, drives and phones, made-up libraries and a simulated YouTube. Not tried with a library in iCloud, nor signing in with a real account.
 
 **Known problem, not fixed:** with Bluetooth headphones, YouTube Music on the Q2 can go silent after moving within an online song or skipping, and stay silent in the songs after it.
 
-**New in 1.10.3**
+**New in 1.10.4**
+
+- **Sign in gives the Q2 a sign-in of its own.** A new Firefox window opens, you sign in to YouTube Music there, and Q2 Sync puts that on the card, closes the window and deletes what it used. Before, it copied the one of your everyday Firefox, which goes on renewing it: the likely reason for "YouTube refused the sign-in" on the Q2.
+- **YouTube Music 1.7.1 for the Q2 comes with it.** Press Update app, then turn the Q2 off and on.
+  - The menu has icons, and shows Sign In Again when YouTube refuses the sign-in. `.ytmusic/log.txt` says why.
+  - It comes back to 256 kbps by itself after a Wi-Fi drop.
+- A song whose only change is its date isn't copied again, and a song your library has twice, as X and X(1), is known also when the two have other tags.
+
+**From 1.10.3, which wasn't published**
 
 - **Q2 Store shows every theme.** Ten were left out: Core, Cupertino, Cupertino Compact, Prism, Neo, Dial, CD Noir, Vinyl Strobe, Monodeck and Liquid Disc. They need Q2 Pod 2.1.3 or later on the Q2, and the store says so.
 - **New themes and apps appear by themselves**, without a new Q2 Sync and without closing it.

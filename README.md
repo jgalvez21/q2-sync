@@ -171,24 +171,30 @@ can detect a change made by someone in control of the author's own GitHub accoun
 
 ## YouTube Music sign-in
 
-**Sign in** in the YouTube Music panel signs the Q2 in with the account you use in Firefox on this computer, without
-copying cookies by hand (`signin.js`). It does the same for the store's
-[YouTube](https://github.com/lampsonlnguyen/q2-youtube) app when it's on the card:
+**Sign in** in the YouTube Music panel signs the Q2 in with your account, without copying cookies by hand
+(`own-firefox.js`, `signin.js`). It does the same for the store's [YouTube](https://github.com/lampsonlnguyen/q2-youtube)
+app when it's on the card. It needs Firefox on this computer:
 
-1. It reads YouTube's cookies, and no others, from Firefox's own file, also while Firefox is open. If you aren't signed
-   in there, it opens music.youtube.com in Firefox and goes on by itself once you are. Private windows don't count.
-2. It asks YouTube Music whose they are, and shows the name. The cookies go to YouTube and to your card only.
-3. It leaves them on the card in each app's `cookies.txt` (`.ytmusic`, `.youtube`), in place of any earlier sign-in. Open
-   each app on the Q2 with Wi-Fi on: it takes them, checks them and deletes that file.
+1. A Firefox window of its own opens at music.youtube.com, with a new, empty profile. If Firefox
+   greets you first, press Continue. You sign in there; your everyday
+   Firefox isn't touched. Until 1.10.3 the sign-in was copied from that one, which goes on renewing it: the likely reason
+   why YouTube stopped taking the Q2's copy.
+2. Q2 Sync reads YouTube's cookies, and no others, from that profile, and asks YouTube Music whose they are, to show the
+   name. The cookies go to YouTube and to your card only.
+3. It closes that window, without signing out, and deletes the profile.
+4. It leaves the sign-in on the card in each app's `cookies.txt` (`.ytmusic`, `.youtube`), in place of any earlier one.
+   Open each app on the Q2 with Wi-Fi on: it takes it, checks it and deletes that file.
 
-Until you do, anyone with the card can read that file, and afterwards each app's own `auth.json`: they open your YouTube
-account, so treat the card as a key. Signing out of YouTube in Firefox can sign the Q2 out too. With several Google
-accounts in Firefox, the first one is used. Chrome and Edge encrypt their cookies for themselves only, so they
-can't be used.
+If that window can't be opened, the sign-in of your everyday Firefox is used, and Q2 Sync says so. YouTube can still end
+a sign-in when it wants: press **Sign in again** then.
+
+Until you open the apps, anyone with the card can read that file, and afterwards each app's own `auth.json`: they open
+your YouTube account, so treat the card as a key. With several Google accounts, the first one is used. Chrome and Edge
+encrypt their cookies for themselves only, so they can't be used.
 
 ## YouTube Music (256 kbps)
 
-**Install** in the YouTube Music panel puts q2-ytmusic 1.6.0, which comes with Q2 Sync, on the card, and
+**Install** in the YouTube Music panel puts q2-ytmusic 1.7.1, which comes with Q2 Sync, on the card, and
 updates an older one without touching your sign-in or settings.
 
 With [q2-ytmusic](https://github.com/jgalvez21/q2-ytmusic) 1.2 or later on the card and a YouTube Music

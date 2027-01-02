@@ -1,5 +1,5 @@
 // Signs the card's YouTube Music and YouTube apps in from this computer: takes YouTube's cookies, and
-// no others, from Firefox, asks YouTube Music whose they are, and leaves them on the card in each app's
+// no others, from a Firefox opened for it (own-firefox.js), asks YouTube Music whose they are, and leaves them on the card in each app's
 // cookies.txt, which the app takes, checks and deletes when it's opened on the Q2. Nothing is kept on the computer, and the
 // cookies never reach the window or a log.
 'use strict';
@@ -149,9 +149,10 @@ function onCard(cardRoot) {
   return Object.fromEntries(appsOn(cardRoot).map(a => [a.name, fs.existsSync(a.auth) ? 'in' : fs.existsSync(path.join(a.dir, 'cookies.txt')) ? 'waiting' : 'out']));
 }
 
-// Signs the card in with what Firefox has now. refused remembers the sign-ins YouTube said no to, so
-// they aren't asked about again. {done, name, apps, unchecked} or {done: false, firefox, unread}.
-async function signIn(cardRoot, { folders, refused = new Set(), fetchImpl } = {}) {
+// The sign-in Firefox has now that YouTube takes: {cookies, name}, with unchecked when YouTube can't be
+// asked, or null cookies with firefox and unread. refused remembers the ones YouTube said no to, so they
+// aren't asked about again.
+async function look({ folders, refused = new Set(), fetchImpl } = {}) {
   const s = await sessions(folders);
   let offline = null;
   for (const one of s.list) {
@@ -159,11 +160,16 @@ async function signIn(cardRoot, { folders, refused = new Set(), fetchImpl } = {}
     let who;
     try { who = await account(one.cookies, fetchImpl); } catch { offline = offline || one; continue; }
     if (!who.ok) { refused.add(one.id); continue; }
-    return { done: true, name: who.name, apps: await put(cardRoot, one.cookies) };
+    return { cookies: one.cookies, name: who.name };
   }
-  // YouTube can't be asked from here: the Q2 checks it anyway
-  if (offline) return { done: true, name: '', unchecked: true, apps: await put(cardRoot, offline.cookies) };
-  return { done: false, firefox: s.firefox, unread: s.unread };
+  if (offline) return { cookies: offline.cookies, name: '', unchecked: true };
+  return { cookies: null, firefox: s.firefox, unread: s.unread };
 }
 
-module.exports = { profileFolders, sessions, account, put, onCard, appsOn, signIn, MUSIC };
+// Signs the card in with it. {done, name, apps, unchecked} or {done: false, firefox, unread}.
+async function signIn(cardRoot, o) {
+  const { cookies, ...r } = await look(o);
+  return cookies ? { done: true, ...r, apps: await put(cardRoot, cookies) } : { done: false, ...r };      // unchecked: the Q2 checks it anyway
+}
+
+module.exports = { profileFolders, rowsOf, sessions, account, put, onCard, appsOn, look, signIn, MUSIC };

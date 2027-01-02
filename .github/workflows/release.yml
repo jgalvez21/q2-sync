@@ -68,15 +68,14 @@ jobs:
         run: |
           node test/store-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
         timeout-minutes: 5
-      # Opens GitHub's own Firefox once, closed afterwards
       - name: Test the app signing in from a pretend Firefox
-        shell: pwsh
         run: |
           node test/signin-app.js "dist/win-unpacked/Q2 Sync.exe" shots Q:
-          $r = $LASTEXITCODE
-          Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-          exit $r
-        timeout-minutes: 5
+        timeout-minutes: 8
+      - name: Open and close a Firefox of its own with the real Firefox
+        run: |
+          node test/own-firefox-real.js
+        timeout-minutes: 6
       # In separate steps: as a single one it stopped forever on GitHub's machines from 2026-12-29, and its time limit didn't end it
       - name: Install the .msi
         shell: pwsh
@@ -234,6 +233,9 @@ jobs:
       - name: Test the app signing in from a pretend Firefox
         timeout-minutes: 5
         run: xvfb-run -a node test/signin-app.js dist/linux-unpacked/q2-sync shots /mnt/q2card
+      - name: Open and close a Firefox of its own with the real Firefox
+        timeout-minutes: 6
+        run: xvfb-run -a node test/own-firefox-real.js
       # Only reported: GitHub may be busy for its own machines
       - name: Install from the real store
         continue-on-error: true
