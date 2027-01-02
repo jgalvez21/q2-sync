@@ -55,7 +55,7 @@ const on = n => fs.existsSync(path.join(root, '.ytmusic', n));
   // An older app at the root, and the new one unzipped by hand in a folder the Q2 never looks in
   const stray = path.join(root, 'Q2-YouTube-Music-1.3-microSD');
   fs.cpSync(path.join(root, '.ytmusic'), path.join(stray, '.ytmusic'), { recursive: true });
-  assert.match(await page.textContent('#ytmTitle'), /^YouTube Music 1\.7\.1 · /);
+  assert.match(await page.textContent('#ytmTitle'), /^YouTube Music 1\.7\.2 · /);
   const versions = require('../ytmusic/versions.json').app;
   assert.equal(versions.older.includes(versions.program), false);
   const r = await page.evaluate(() => window.q2.ytmInstall(chosen().letter));
