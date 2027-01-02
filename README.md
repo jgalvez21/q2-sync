@@ -185,6 +185,8 @@ app when it's on the card. It needs Firefox on this computer:
 4. It leaves the sign-in on the card in each app's `cookies.txt` (`.ytmusic`, `.youtube`), in place of any earlier one.
    Open each app on the Q2 with Wi-Fi on: it takes it, checks it and deletes that file.
 
+Firefox is found as Windows' Run box or the terminal finds it; `Q2SYNC_FIREFOX` can name another.
+
 If that window can't be opened, the sign-in of your everyday Firefox is used, and Q2 Sync says so. YouTube can still end
 a sign-in when it wants: press **Sign in again** then.
 

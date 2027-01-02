@@ -28,7 +28,7 @@ const on = n => fs.existsSync(path.join(root, '.ytmusic', n));
   const env = { ...process.env, FAKE_FIREFOX: fake };
   if (WIN) {
     fs.writeFileSync(path.join(work, 'firefox.cmd'), `@"${process.execPath}" "${path.join(__dirname, 'fake-firefox.js')}" %*\r\n`);
-    for (const k of Object.keys(env)) if (/^path$/i.test(k)) env[k] = work + ';' + env[k];
+    env.Q2SYNC_FIREFOX = path.join(work, 'firefox.cmd');      // Windows finds the installed Firefox before one in PATH
     env.APPDATA = roaming; env.LOCALAPPDATA = path.join(work, 'Local'); fs.mkdirSync(env.LOCALAPPDATA, { recursive: true }); } else {
     const tree = { blockdevices: [{ name: 'sdz', path: '/dev/sdz', type: 'disk', size: 1e9, rm: false, children: [{ name: 'sdz1', path: '/dev/sdz1', type: 'part', size: 1e9, fstype: 'exfat', label: 'Q2', uuid: 'TEST-CARD', mountpoints: [root] }] }] };
     fs.writeFileSync(path.join(work, 'lsblk'), `#!/bin/sh\necho '${JSON.stringify(tree)}'\n`, { mode: 0o755 });

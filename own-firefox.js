@@ -33,7 +33,7 @@ function clearOld(dir = base()) {
 
 // Opens url there: {folders, closed(), close(), wipe()}, or null when Firefox can't be opened. folders is
 // for signin.js, closed says whether the window is gone, close ends that Firefox and wipe deletes its profile.
-async function open(url, { dir = base(), command = 'firefox' } = {}) {
+async function open(url, { dir = base(), command = process.env.Q2SYNC_FIREFOX || 'firefox' } = {}) {
   clearOld(dir);
   fs.mkdirSync(dir, { recursive: true });
   const parent = fs.mkdtempSync(path.join(dir, PREFIX)), profile = path.join(parent, 'profile');
