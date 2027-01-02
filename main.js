@@ -938,6 +938,8 @@ async function ytmInstall(letter) {
 // sign-in there, which then is the Q2's alone. Pressed again meanwhile, it stops waiting. If that window
 // can't be opened, the sign-in of the Firefox used every day will do.
 const SIGNIN_WAIT = 10 * 60000, SIGNIN_EVERY = 3000;
+// What a sign-in may take to be whole once YouTube takes it, and what it's left open after: closed at once it can lack cookies
+const SIGNIN_WHOLE = 30000, SIGNIN_SETTLE = 5000;
 let signingIn = null;
 async function ytmSignIn(letter) {
   if (signingIn) { signingIn.stop = true; return { stopping: true }; }
@@ -960,13 +962,19 @@ async function ytmSignIn(letter) {
     }
     send('status', { letter, text: 'Sign in to YouTube Music in the new Firefox window. Q2 Sync goes on by itself.' });
     const until = Date.now() + SIGNIN_WAIT;
+    let since = 0, wholeAt = 0;
     for (;;) {
       if (!there()) return { error: 'the card was taken out' };
       const closed = own.closed();      // before looking: a sign-in just made counts though the window is gone
       const found = await signin.look({ folders: own.folders });      // asked again each time: YouTube may say no halfway through a sign-in
       if (me.stop) return { cancelled: true };
+      if (found.cookies) {
+        if (!since) { since = Date.now(); send('status', { letter, text: 'Signed in. Finishing: leave the Firefox window open…' }); }
+        if (signin.whole(found.cookies)) wholeAt = wholeAt || Date.now();
+      }
+      const ready = closed || Date.now() - since >= SIGNIN_WHOLE || (wholeAt && Date.now() - wholeAt >= SIGNIN_SETTLE);
       // Not while the card is being written: a sync may have started meanwhile
-      if (found.cookies && !(jobs.has(letter) || ytmBusy)) {
+      if (found.cookies && ready && !(jobs.has(letter) || ytmBusy)) {
         send('status', { letter, text: 'Putting your sign-in on the card…' });
         await own.close();      // first, so what's taken is the last this Firefox made of it
         const last = await signin.look({ folders: own.folders }), best = last.cookies ? last : found;

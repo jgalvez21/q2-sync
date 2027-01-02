@@ -107,3 +107,10 @@ test('Firefox’s folders on Windows and Linux', () => {
   assert.equal(signin.profileFolders({ platform: 'win32', env: { APPDATA: 'R', LOCALAPPDATA: 'L' }, home: 'h' })[0], path.join('R', 'Mozilla', 'Firefox', 'Profiles'));
   assert.ok(signin.profileFolders({ platform: 'linux', env: {}, home: '/h' }).includes(path.join('/h', 'snap/firefox/common/.mozilla/firefox')));
 });
+
+test('a sign-in still being made isn’t whole', () => {
+  const c = (...names) => names.map(name => ({ name, value: 'x' }));
+  assert.equal(signin.whole(c('SID', 'SAPISID')), false);
+  assert.equal(signin.whole(c('SID', 'SAPISID', 'LOGIN_INFO')), false);
+  assert.equal(signin.whole(c('SID', 'SAPISID', 'LOGIN_INFO', '__Secure-1PSIDTS')), true);
+});

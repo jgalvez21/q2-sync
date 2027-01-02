@@ -55,7 +55,7 @@ const on = n => fs.existsSync(path.join(root, '.ytmusic', n));
   // An older app at the root, and the new one unzipped by hand in a folder the Q2 never looks in
   const stray = path.join(root, 'Q2-YouTube-Music-1.3-microSD');
   fs.cpSync(path.join(root, '.ytmusic'), path.join(stray, '.ytmusic'), { recursive: true });
-  assert.match(await page.textContent('#ytmTitle'), /^YouTube Music 1\.7\.2 · /);
+  assert.match(await page.textContent('#ytmTitle'), /^YouTube Music 1\.7\.4 · /);
   const versions = require('../ytmusic/versions.json').app;
   assert.equal(versions.older.includes(versions.program), false);
   const r = await page.evaluate(() => window.q2.ytmInstall(chosen().letter));
@@ -99,7 +99,7 @@ const on = n => fs.existsSync(path.join(root, '.ytmusic', n));
   await toast('Signed in as Ana Example');
   await button('Sign in again');
   await clean();
-  assert.match(fs.readFileSync(path.join(root, '.ytmusic/cookies.txt'), 'utf8'), /made-up-ana-SID/);
+  assert.match(fs.readFileSync(path.join(root, '.ytmusic/cookies.txt'), 'utf8'), /made-up-ana-SID[^]*made-up-ana-LOGIN_INFO[^]*made-up-ana-SIDTS/, 'the whole sign-in');
   assert.ok(on('cookies.txt') && on('../.youtube/cookies.txt'));
   assert.match(await page.textContent('#ytmDesc'), /Your sign-in is on the card.*open YouTube Music and then YouTube\./);
   assert.equal((await page.content()).includes('made-up-ana'), false, 'the window never has the cookies');

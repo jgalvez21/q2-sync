@@ -36,6 +36,10 @@ if (require.main === module) {
     if (now === who) return;
     who = now;
     if (who === 'close') { ff.close(); process.exit(0); }
-    if (who) ff.add(login(who));
+    if (!who) return;
+    // As YouTube does it: the sign-in is taken before the browser has all of it
+    const all = login(who), last = c => c.name === 'LOGIN_INFO';
+    ff.add(all.filter(c => !last(c)));
+    setTimeout(() => ff.add([...all.filter(last), { name: '__Secure-1PSIDTS', value: `made-up-${who}-SIDTS` }]), 4000);
   }, 200);
 }

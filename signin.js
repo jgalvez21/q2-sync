@@ -114,6 +114,10 @@ async function account(cookies, fetchImpl = fetch) {
   return (flag ? flag.value === '1' : !!name) ? { ok: true, name } : { ok: false };
 }
 
+// Whether a sign-in is whole. YouTube takes one a moment before the browser has all of it: LOGIN_INFO comes
+// with the last page of signing in, and the SIDTS that Google's newer sign-ins need a little later.
+const whole = cookies => ['LOGIN_INFO', '__Secure-1PSIDTS'].every(n => cookies.some(c => c.name === n && c.value));
+
 const netscape = cookies => '# Netscape HTTP Cookie File\n' + cookies.map(c =>
   [c.host, c.host.startsWith('.') ? 'TRUE' : 'FALSE', c.path, c.isSecure ? 'TRUE' : 'FALSE', c.expiry, c.name, c.value].join('\t') + '\n').join('');
 
@@ -172,4 +176,4 @@ async function signIn(cardRoot, o) {
   return cookies ? { done: true, ...r, apps: await put(cardRoot, cookies) } : { done: false, ...r };      // unchecked: the Q2 checks it anyway
 }
 
-module.exports = { profileFolders, rowsOf, sessions, account, put, onCard, appsOn, look, signIn, MUSIC };
+module.exports = { profileFolders, rowsOf, sessions, account, put, onCard, appsOn, whole, look, signIn, MUSIC };

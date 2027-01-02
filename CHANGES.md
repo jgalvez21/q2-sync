@@ -1,8 +1,13 @@
-**Not tried on a real Q2:** Q2 Sync 1.10.4 and YouTube Music 1.7.2 were tested on computers only, with pretend cards, drives and phones, made-up libraries and a simulated YouTube. Not tried with a library in iCloud, nor signing in with a real account.
+**Not tried on a real Q2:** Q2 Sync 1.10.5 and YouTube Music 1.7.4 were tested on computers only, with pretend cards, drives and phones, made-up libraries and a simulated YouTube. Not tried with a library in iCloud, nor signing in with a real account.
 
 **Known problem, not fixed:** with Bluetooth headphones, YouTube Music on the Q2 can go silent after moving within an online song or skipping, and stay silent in the songs after it.
 
-**New in 1.10.4**
+**New in 1.10.5**
+
+- **Sign in waits for the whole sign-in.** Q2 Sync closed the Firefox window as soon as YouTube knew you, when Firefox could still lack part of it. Now it leaves it open some seconds more.
+- **YouTube Music 1.7.4 for the Q2 comes with it.** It keeps the cookies YouTube renews, as a browser does, and its log says which sign-in was refused. Press Update app, then turn the Q2 off and on.
+
+**From 1.10.4, which wasn't published**
 
 - **Sign in gives the Q2 a sign-in of its own.** A new Firefox window opens, you sign in to YouTube Music there, and Q2 Sync puts that on the card, closes the window and deletes what it used. Before, it copied the one of your everyday Firefox, which goes on renewing it: the likely reason for "YouTube refused the sign-in" on the Q2.
 - **YouTube Music 1.7.2 for the Q2 comes with it.** Press Update app, then turn the Q2 off and on.
